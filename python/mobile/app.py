@@ -249,7 +249,7 @@ def create_app(config):
             with reactive.isolate():
                 tab = input.param_tab() if "param_tab" in input else None
             if on and tab in ("Human", "Demography"):  # Hidden then: show the first tab it uses
-                ui.update_navs("param_tab", selected="Vector")
+                ui.update_navset("param_tab", selected="Vector")
 
         @render.ui
         def header():
@@ -333,7 +333,7 @@ def create_app(config):
                 return
             applied.set({"overrides": overrides(), "output": selected_output()})
             ui.notification_show("Parameters & outputs applied.", type="message", duration=3)
-            ui.update_navs("tab", selected="run")
+            ui.update_navset("tab", selected="run")
 
         @render.ui
         def parameters_state():
@@ -534,7 +534,7 @@ def create_app(config):
             run_task.invoke(run_config, [seed + i for i in range(n_seeds)], name or None)
             # So that the next run does not take the same name
             ui.update_text("run_name", value="")
-            ui.update_navs("tab", selected="results")
+            ui.update_navset("tab", selected="results")
 
         @reactive.effect
         def enable_cancel():
@@ -637,7 +637,7 @@ def create_app(config):
             if model_note_for_run:
                 ui.notification_show(model_note_for_run, type="warning", duration=None)
             show(outcome)
-            ui.update_navs("tab", selected="results")
+            ui.update_navset("tab", selected="results")
             ui.update_numeric("ha", value=ha_for(outcome.nagent))
             ui.update_numeric("seed", value=outcome.seeds[0])
             ui.update_switch("seed_band", value=len(outcome.seeds) > 1)
@@ -886,7 +886,7 @@ def create_app(config):
                 return
             adopt(new)
             ui.notification_show("Setup applied.", type="message", duration=3)
-            ui.update_navs("tab", selected="parameters")
+            ui.update_navset("tab", selected="parameters")
 
         # The download and analysis of an age structure: {done, total} rasters and whether it was cancelled,
         # written by the thread of the task and read by the page
@@ -933,7 +933,7 @@ def create_app(config):
                     return
                 adopt(new)
                 ui.notification_show("Setup applied.", type="message", duration=3)
-                ui.update_navs("tab", selected="parameters")
+                ui.update_navset("tab", selected="parameters")
 
         def typed_age():
             """The age structure in the menus of the Setup tab, {product, country, year}; None for those chosen from the period."""

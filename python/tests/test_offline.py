@@ -3605,6 +3605,24 @@ sleep ${FAKE_SLEEP:-0}
             with self.assertRaisesRegex(ResultsError, why):
                 results_figure(single, kind)
 
+    def test_slice_on_a_log_scale(self):
+        import optuna
+        import optuna.visualization as vis
+        from mobile.calibration_results import log_objective
+        optuna.logging.set_verbosity(optuna.logging.WARNING)
+        study = optuna.create_study()
+        for x, value in ((1.0, 0.002), (2.0, 0.5), (3.0, 40.0), (4.0, 0.0), (5.0, -0.3)):  # E.g. a CRPS, then a 0 and a negative
+            study.add_trial(optuna.trial.create_trial(params={"x": x, "y": x}, values=[value],
+                                                      distributions={name: optuna.distributions.FloatDistribution(0, 10) for name in "xy"}))
+        figure = vis.plot_slice(study)
+        logged = log_objective(figure)
+        axes = [name for name in logged.layout if name.startswith("yaxis")]
+        self.assertTrue(axes)
+        self.assertEqual({logged.layout[name].type for name in axes}, {"log"})
+        self.assertIn("4 values at or below 0", logged.layout.annotations[-1].text)  # 2 of 5 trials, in each of the 2 panels
+        self.assertNotEqual(figure.layout.yaxis.type, "log")  # The figure kept for the linear scale is not changed
+        self.assertFalse(log_objective(vis.plot_slice(study, target=lambda trial: abs(trial.values[0]) + 1)).layout.annotations)
+
     def test_running_interrupted_and_one_at_a_time(self):
         import signal
         import subprocess
@@ -5144,6 +5162,17 @@ class TestCalibrationModel(unittest.TestCase):
         self.assertEqual(label, "Pond fraction")
         january = np.arange(31).mean() * 1e-5 * np.array([1.0, 2.0, 3.0, 4.0])
         np.testing.assert_allclose(series.values[0], np.median(january), rtol=1e-5)  # Median over the cells
+
+    def test_metrics_table_of_one_series(self):
+        # One series against the data has no band of reported series: the table leaves out the CRPS, and draws
+        from types import SimpleNamespace
+        from mobile.calibration_metrics import ENSEMBLE, METRICS, metrics
+        from mobile.calibration_ui import metrics_table
+        model, data = np.array([1.0, 2.0, 4.0]), np.array([1.5, 2.0, 3.0])
+        values = metrics(model, data)
+        html = str(metrics_table(values, SimpleNamespace(units="cases"), SimpleNamespace(units="cases"), [("Calibration window", values), ("Validation window", None)]))
+        for key, text in METRICS.items():
+            self.assertEqual(text.split(":")[0] in html, key not in ENSEMBLE, key)
 
     def test_metrics(self):
         import pandas as pd
