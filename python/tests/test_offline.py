@@ -182,12 +182,13 @@ class TestConfig(unittest.TestCase):
         parameters = all_parameters()
         # Every parameter of &CONST, and only those: one added to the model must be added here too
         self.assertEqual(set(parameters), namelist_names(MOBILE, "CONST"))
-        self.assertEqual(sum(spec["curated"] for spec in parameters.values()), 19)
+        self.assertEqual(sum(spec["curated"] for spec in parameters.values()), 20)
         # The ranges of the pond scheme, set by hand from the source (Asare et al. 2016) and the physical bounds: e.g.
         # wpond_max down to below VECTRI's original 0.2, soil infiltration from clay (50) to sand (700), wide enough to
         # calibrate; the defaults (Senegal's) inside them
-        expected = {"wpond_max": (0.1, 1.0), "wpond_ratio": (0.1, 1.0), "wpond_shapep2": (0.25, 2.0), "wpond_depthref": (250.0, 350.0),
-                    "wpond_CN": (80.0, 90.0), "wpond_ref": (0.005, 0.02), "soilinfil_SA": (50.0, 750.0)}
+        expected = {"wpond_max": (0.1, 1.0), "wpond_ratio": (0.1, 1.0), "wpond_shapep2": (0.5, 2.0), "wpond_depthref": (250.0, 350.0),
+                    "wpond_CN": (80.0, 90.0), "wpond_ref": (0.005, 0.02), "soilinfil_SA": (50.0, 750.0),
+                    "wpond_evap": (1.0, 9.0)}
         self.assertEqual({name: (parameters[name]["min"], parameters[name]["max"]) for name in expected}, expected)
         for name, spec in parameters.items():
             self.assertIn(spec["group"], (*PARAMETER_GROUPS, "Cholera", "Mobility"), name)
@@ -198,7 +199,7 @@ class TestConfig(unittest.TestCase):
             spec = parameters[name]
             self.assertTrue(spec["min"] <= slider_start(name) <= spec["max"], f"{name}: starts outside its range")
             self.assertAlmostEqual(to_shown(name, to_model(name, slider_start(name))), slider_start(name), msg=name)
-        self.assertEqual(len(shown_parameters()), 57)
+        self.assertEqual(len(shown_parameters()), 58)
 
     def test_parameter_file_matches_the_source(self):
         malaria, cholera = fortran_defaults(MOBILE), fortran_defaults(MOBILE, "cholera")
@@ -3604,6 +3605,24 @@ sleep ${FAKE_SLEEP:-0}
             with self.assertRaisesRegex(ResultsError, why):
                 results_figure(single, kind)
 
+    def test_slice_on_a_log_scale(self):
+        import optuna
+        import optuna.visualization as vis
+        from mobile.calibration_results import log_objective
+        optuna.logging.set_verbosity(optuna.logging.WARNING)
+        study = optuna.create_study()
+        for x, value in ((1.0, 0.002), (2.0, 0.5), (3.0, 40.0), (4.0, 0.0), (5.0, -0.3)):  # E.g. a CRPS, then a 0 and a negative
+            study.add_trial(optuna.trial.create_trial(params={"x": x, "y": x}, values=[value],
+                                                      distributions={name: optuna.distributions.FloatDistribution(0, 10) for name in "xy"}))
+        figure = vis.plot_slice(study)
+        logged = log_objective(figure)
+        axes = [name for name in logged.layout if name.startswith("yaxis")]
+        self.assertTrue(axes)
+        self.assertEqual({logged.layout[name].type for name in axes}, {"log"})
+        self.assertIn("4 values at or below 0", logged.layout.annotations[-1].text)  # 2 of 5 trials, in each of the 2 panels
+        self.assertNotEqual(figure.layout.yaxis.type, "log")  # The figure kept for the linear scale is not changed
+        self.assertFalse(log_objective(vis.plot_slice(study, target=lambda trial: abs(trial.values[0]) + 1)).layout.annotations)
+
     def test_running_interrupted_and_one_at_a_time(self):
         import signal
         import subprocess
@@ -5127,6 +5146,33 @@ class TestCalibrationModel(unittest.TestCase):
         self.assertEqual(right.side, "right")
         # The panels zoom together: the time axes of the upper ones follow that of the bottom one
         self.assertEqual((figure.layout.xaxis.matches, figure.layout.xaxis2.matches, figure.layout.xaxis3.matches), ("x3", "x3", None))
+
+    def test_pond_fraction_driver(self):
+        from mobile.calibration_data import DataError
+        from mobile.calibration_model import driver_panel
+        days = 59
+        run = fake_run(self.folder / "runs" / "one", np.full((days, 2, 2), 0.01), np.array([[1.0, 2.0], [3.0, 4.0]]))
+        with self.assertRaisesRegex(DataError, "no daily output 'wpond'.*tick Pond fraction"):
+            driver_panel(run, "ponds")
+        with netCDF4.Dataset(run / "output" / "output.nc", "a") as data:
+            field = data.createGroup("Hydro").createVariable("wpond", "f4", ("time", "lat", "lon"), fill_value=np.float32(np.nan))
+            field.units, field.long_name = "[fraction]", "Fraction of temporary rain-driven ponds"
+            field[:] = np.arange(days)[:, None, None] * np.array([[1.0, 2.0], [3.0, 4.0]]) * 1e-5  # Cells apart, growing
+        [(label, series)] = driver_panel(run, "ponds", "month", "mean")
+        self.assertEqual(label, "Pond fraction")
+        january = np.arange(31).mean() * 1e-5 * np.array([1.0, 2.0, 3.0, 4.0])
+        np.testing.assert_allclose(series.values[0], np.median(january), rtol=1e-5)  # Median over the cells
+
+    def test_metrics_table_of_one_series(self):
+        # One series against the data has no band of reported series: the table leaves out the CRPS, and draws
+        from types import SimpleNamespace
+        from mobile.calibration_metrics import ENSEMBLE, METRICS, metrics
+        from mobile.calibration_ui import metrics_table
+        model, data = np.array([1.0, 2.0, 4.0]), np.array([1.5, 2.0, 3.0])
+        values = metrics(model, data)
+        html = str(metrics_table(values, SimpleNamespace(units="cases"), SimpleNamespace(units="cases"), [("Calibration window", values), ("Validation window", None)]))
+        for key, text in METRICS.items():
+            self.assertEqual(text.split(":")[0] in html, key not in ENSEMBLE, key)
 
     def test_metrics(self):
         import pandas as pd

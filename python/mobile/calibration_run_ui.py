@@ -29,7 +29,7 @@ from .calibration_engine import (
 from .calibration_data import DataError, period_kind, read_observations
 from .calibration_metrics import DIRECTIONS, ENSEMBLE, pair
 from .calibration_model import DRIVER_PERIODS, DRIVERS, PEOPLE_OUTPUTS, driver_panel, validation_parts, validation_windows
-from .calibration_results import FIGURES, ResultsError, beyond_limits, died_out, figure_help, results_figure
+from .calibration_results import FIGURES, ResultsError, beyond_limits, died_out, figure_help, log_objective, results_figure
 from .calibration_steps import IN_CASES, STATISTICS
 from .calibration_progress import DOING, DONE, TODO, anchor
 from .cluster_ui import cluster_section, cluster_server
@@ -52,7 +52,8 @@ from .outcome import run_name_problem
 
 OPTIONAL_OUTPUTS = (("out_I_new", "the regime of each trial (epidemic or endemic) is not measured"),
                     ("out_vect", "the drivers of a trial cannot show the vector density"),
-                    ("out_vecinfc", "the drivers of a trial cannot show the infective vector density"))  # Used if written
+                    ("out_vecinfc", "the drivers of a trial cannot show the infective vector density"),
+                    ("out_wpond", "the drivers of a trial cannot show the pond fraction"))  # Used if written
 MAX_CELLS = 20  # Temperature offsets are calibrated for at most this many cells or regions
 MAX_SIMULATED = 5000  # And the cells of the setup, grouped in regions or not, at most this many
 REFRESH_SECONDS = 3  # How often the progress of a calibration is drawn again while it runs
@@ -257,6 +258,10 @@ def calibration_run_card():
                 ui.output_ui("cal_figure_objective"),
                 col_widths=(6, 6), fill=False,
             ),
+            ui.panel_conditional("input.cal_figure === 'slice'",
+                                 ui.input_switch("cal_figure_log", with_tip("Log scale", "The objective (the y axis) on a log "
+                                                 "scale, to tell apart the best trials when a few poor ones stretch the axis. "
+                                                 "Values at or below 0 cannot be drawn on it."), value=False)),
             ui.output_ui("cal_figure_help"),
             ui.div(id="cal_results_plot", style="min-height: 480px;"),
             class_="border rounded p-2 mt-3",
@@ -2219,6 +2224,9 @@ def calibration_run_server(input, output, session, setup, objectives, overrides,
             except (ValueError, RuntimeError, KeyError, ZeroDivisionError) as error:  # From Optuna's figures, e.g. too few trials
                 await send_new("cal_results_plot", key, lambda: message_figure(f"{FIGURES[kind][0]} cannot be drawn: {error}."))
                 return
+        if kind == "slice" and input.cal_figure_log():
+            await send_new("cal_results_plot", (*key, "log"), lambda: log_objective(results[key]))
+            return
         await send_new("cal_results_plot", key, results[key])
 
     def what_states():

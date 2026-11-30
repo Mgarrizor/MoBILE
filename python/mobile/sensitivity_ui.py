@@ -708,9 +708,9 @@ def sensitivity_server(input, output, session, setup, slider_setup, overrides, s
     async def show_result():
         outcome = result()
         kind = outcome.get("kind") if outcome and "error" not in outcome else None
-        ui.update_navs("sa_view", selected=kind or "none")
+        ui.update_navset("sa_view", selected=kind or "none")
         if kind == "scalar":
-            ui.update_navs("sa_pairs_view", selected="yes" if outcome["second_order"] else "no")
+            ui.update_navset("sa_pairs_view", selected="yes" if outcome["second_order"] else "no")
             await send_figure(session, "sa_indices", indices_figure(outcome))
             if outcome["second_order"]:
                 await send_figure(session, "sa_pairs", second_order_figure(outcome))
