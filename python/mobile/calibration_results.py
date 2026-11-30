@@ -111,6 +111,20 @@ def results_figure(folder, kind, index=0):
     return figure
 
 
+def log_objective(figure):
+    """A copy of a figure of Optuna's (e.g. the slice) with its objective axes (y) on a log scale, and a note saying how many
+    of its points cannot be drawn there (a value at or below 0, e.g. a correlation), if any."""
+    figure = go.Figure(figure)
+    values = np.concatenate([np.asarray(trace.y, dtype="f8") for trace in figure.data if trace.y is not None] or [np.array([])])
+    hidden = int(np.sum(values <= 0))
+    figure.update_yaxes(type="log")
+    if hidden:
+        figure.add_annotation(x=0, y=1, xref="paper", yref="paper", xanchor="left", yanchor="bottom", showarrow=False,
+                              text=f"{hidden} value{'s' if hidden > 1 else ''} at or below 0 not shown on the log scale",
+                              font={"size": 11, "color": "#64748b"})
+    return figure
+
+
 def _cell(record, k):
     cell = record["temperature"]["cells"][k]
     return f"{cell['lat']:g}°N, {cell['lon']:g}°E"

@@ -579,6 +579,8 @@ def metrics_table(values, model, data, parts=()):
 
     rows = []
     for key, text in METRICS.items():
+        if key in ENSEMBLE:  # Of the observational model's band of reported series: not of one series against the data
+            continue
         name, meaning = text.split(": ", 1)
         if key in ("rmse", "bias"):
             meaning = meaning.replace("in the units of the data", f"in {data.units}")
