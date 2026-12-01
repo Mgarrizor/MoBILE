@@ -22,13 +22,6 @@ RUN_KEYS = {"disID", "mob", "nstep", "spin_up", "nagent", "seed", "threads"}  # 
 # they would only be VECTRI's residual seed); rainfall and temperature are always written
 ECOLOGY_OUTPUTS = ("out_vect", "out_larv", "out_wpond", "out_wperm", "out_wurbn")
 REQUIRED_INPUTS = {"rain_file", "temp_file", "pop_file"}
-# A parameter file is no longer an input: the parameters, their defaults and ranges are in parameters.yaml
-NO_CONST = ("inputs: const is no longer used: the parameters are set in the GUI, or with `mobile run --set`, and start at "
-            "the defaults compiled into the model. Remove `const` from the configuration.")
-NO_AREA = ("inputs: area_file is no longer used: the model computes the cell areas from the grid of the population "
-           "file. Remove `area_file` from the configuration.")
-NO_AGE = ("inputs: age_file is no longer used: the age structure comes from WorldPop, chosen by country and, optionally, "
-          "product and year. Remove `age_file` and set e.g. `age_structure: {country: SEN}`.")
 NO_AGE_STRUCTURE = "age_structure: missing; choose a country of WorldPop, e.g. {country: SEN}, and optionally product and year"
 OPTIONAL_INPUTS = {"mortality_file", "birthrate_file", "mortality_time_file", "imm_forcing"}
 OPTIONAL_DEFAULTS = {"counterfactual": 0, "growth": 0}  # growth: the population's annual growth factor (mobile.sh -G); 0 = off
@@ -91,17 +84,6 @@ def namelist_names(mobile, group):
     return names
 
 
-def read_params(path):
-    """Read a params.txt file as {name: value}, keeping each value as written."""
-    params = {}
-    for line in Path(path).read_text().splitlines():
-        line = line.split("!")[0].strip().rstrip(",").strip()
-        if line:
-            name, value = line.split("=", 1)
-            params[name.strip()] = value.strip()
-    return params
-
-
 @dataclass(frozen=True)
 class Config:
     mobile: Path
@@ -117,7 +99,7 @@ class Config:
     shapes: dict | None = None  # {file, name, merge} of a shapefile of areas drawn on the maps (shapes.py); not for the model
 
     def __post_init__(self):
-        # The vector species and mode, An. gambiae coupled when not given (a setup from before them)
+        # The vector species and mode, An. gambiae coupled when not given (e.g. the bundled example)
         object.__setattr__(self, "run", {**RUN_DEFAULTS, **self.run})
 
     @property
@@ -223,15 +205,9 @@ class Config:
             if problem:
                 errors.append(f"run: {problem}")
 
-        if "const" in self.inputs:
-            errors.append(NO_CONST)
-        if "area_file" in self.inputs:
-            errors.append(NO_AREA)
-        if "age_file" in self.inputs:
-            errors.append(NO_AGE)
         errors += [NO_AGE_STRUCTURE] if self.age_structure is None else choice_problems(self.age_structure)
         errors += shape_problems(self.shapes)
-        allowed = REQUIRED_INPUTS | OPTIONAL_INPUTS | set(OPTIONAL_DEFAULTS) | {"const", "area_file", "age_file"}
+        allowed = REQUIRED_INPUTS | OPTIONAL_INPUTS | set(OPTIONAL_DEFAULTS)
         unknown = set(self.inputs) - allowed
         if unknown:
             errors.append(f"inputs: unknown {sorted(unknown)}")

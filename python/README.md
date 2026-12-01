@@ -27,9 +27,10 @@ and its default, `runs/`, is in the folder you start from):
 Documentation: the model and its use at https://mobile-ictp.readthedocs.io, the source code at
 https://mgarrizor.github.io/MoBILE/.
 
-More on the GUI in [GUI.md](GUI.md). In the GUI, press Run, then click a cell on the map to see its time series. Earlier runs in the results folder, including seed bands, can be loaded again from the list in
-the sidebar, which also sets the sliders to their values. The results folder is `runs/` in the current folder unless
-you choose another, or make a new one, in the Setup tab.
+More on the GUI in [GUI.md](GUI.md). In the GUI, press Run (tab 3. Run), then click a cell on the map to see its time
+series. Earlier runs in the results folder, including seed bands, can be loaded again under Earlier runs in tab 3, which
+also restores their setup and sets the sliders to their values. The results folder is `runs/` in the current folder
+unless you choose another, or make a new one, in the Setup tab.
 
 The first time the GUI opens with a connection, it downloads the map background (land, lakes, rivers, borders) from
 [Natural Earth](https://www.naturalearthdata.com/) to `~/.cache/mobile`, and the relief from ETOPO 2022 when its Terrain

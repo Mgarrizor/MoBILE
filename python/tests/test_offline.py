@@ -25,7 +25,6 @@ from mobile.config import (
     ConfigError,
     example_config,
     namelist_names,
-    read_params,
 )
 from mobile.parameters import (
     PARAMETER_GROUPS, all_parameters, run_parameters, shown_parameters, slider_parameters, slider_start, species_changes,
@@ -43,7 +42,7 @@ from mobile.plots import (
 from mobile.setup_ui import AVAILABLE_MODEL, available_model, menu_row, model_menu, model_to_come_note, setup_problems, vector_choices
 from mobile.variables import age_choices, age_groups, preferred_variable, resolve_variable, variable_choices
 from mobile.basemap import cell_size, load_basemap
-from mobile.driving import climatology, field_limits, mean_age, open_field
+from mobile.driving import climatology, field_limits, open_field
 from mobile.results import list_runs, load_run, load_seed_band, write_seed_band
 from mobile.setup import (
     create_folder, from_fields, from_manifest, list_folder, load_setup, region_from_fields, region_mode, save_setup,
@@ -60,13 +59,23 @@ from mobile.sensitivity_results import (
 )
 from mobile.sensitivity_runs import (
     RECORD, SAMPLES, StudyState, create_study, list_studies, read_study, run_finished, run_name, run_study, study_label, studies_dir,
-    write_study,
 )
 from mobile.sensitivity import (
     Metric, SampledParameter, analyse, analyse_cells, design_problems, reduce_field, run_count, run_count_formula, sample,
 )
 
 CONFIG = example_config()
+
+
+def read_params(path):
+    """A params.txt file as {name: value}, each value as written."""
+    params = {}
+    for line in Path(path).read_text().splitlines():
+        line = line.split("!")[0].strip().rstrip(",").strip()
+        if line:
+            name, value = line.split("=", 1)
+            params[name.strip()] = value.strip()
+    return params
 
 
 def species_defaults(mobile):
@@ -225,14 +234,6 @@ class TestConfig(unittest.TestCase):
         self.assertNotIn("mu_B", written)
         with self.assertRaises(ValueError):
             run_parameters({"mu_B": 0.3})
-
-    def test_refuses_a_parameter_file(self):
-        with self.assertRaisesRegex(ConfigError, "const is no longer used"):
-            replace(self.config, inputs={**self.config.inputs, "const": str(CONFIG)}).validate()
-
-    def test_refuses_an_area_file(self):
-        with self.assertRaisesRegex(ConfigError, "area_file is no longer used"):
-            replace(self.config, inputs={**self.config.inputs, "area_file": str(CONFIG)}).validate()
 
     def test_fortran_defaults_detects_a_change(self):
         # Control: a default changed in a copy of the source is found
@@ -655,16 +656,6 @@ class TestVectorSpecies(unittest.TestCase):
         flags = replace(self.config, output=("out_I", "out_vect", "out_vecinfc")).output_flags()
         self.assertEqual({flag for flag, on in flags.items() if on}, {"out_I", "out_vect", "out_vecinfc"})
 
-    def test_run_script_lines(self):
-        from mobile.rundir import species_values
-        with_lines = "            vectorID=0       # 0: An. gambiae\n            ecology=0\n"
-        self.assertEqual(species_values(with_lines, {"vecID": 10, "ecology": 1}), {"vectorID": 10, "ecology": 1})
-        self.assertEqual(species_values("seed=1\n", {"vecID": 0, "ecology": 0}), {})  # An older MoBILE runs as it did
-        with self.assertRaisesRegex(ConfigError, "the vector species needs a MoBILE"):
-            species_values("seed=1\n", {"vecID": 2, "ecology": 0})
-        with self.assertRaisesRegex(ConfigError, "vector ecology only needs a MoBILE"):
-            species_values("seed=1\n", {"vecID": 0, "ecology": 1})
-
     def test_run_dir(self):
         with tempfile.TemporaryDirectory(dir=os.path.expanduser("~")) as tmp:
             config = replace(self.species(vecID=11, ecology=1), runs_dir=Path(tmp))
@@ -732,7 +723,7 @@ class TestSetup(unittest.TestCase):
         # A moved shapefile only draws on the maps: the rest of the setup still loads, and a run made with it too
         Path(shapes["file"]).rename(self.folder / "moved.shp")
         self.assertIsNone(load_setup(MOBILE).shapes)
-        manifest = {"run": self.run, "inputs": self.files, "age_structure": self.age, "shapes": shapes}
+        manifest = {"run": self.run, "inputs": self.files, "region": None, "period": None, "age_structure": self.age, "shapes": shapes}
         self.assertIsNone(from_manifest(manifest, from_fields(MOBILE, "Study", "runs", self.run, self.files, age_structure=self.age)).shapes)
         # In a configuration file, relative to it
         Path(self.folder / "moved.shp").rename(shapes["file"])
@@ -744,14 +735,12 @@ class TestSetup(unittest.TestCase):
 
     def test_restored_from_a_run(self):
         current = from_fields(MOBILE, "Study", "elsewhere", self.run, self.files, age_structure=self.age)
-        manifest = {"run": {**self.run, "nagent": 5000}, "inputs": self.files, "age_structure": {**self.age, "product": "R2025A", "year": 2020}}
+        manifest = {"run": {**self.run, "nagent": 5000}, "inputs": self.files, "region": None, "period": None, "shapes": None,
+                    "age_structure": {**self.age, "product": "R2025A", "year": 2020}}
         restored = from_manifest(manifest, current)
         self.assertEqual(restored.run["nagent"], 5000)
         self.assertEqual(restored.age_structure["year"], 2020)
         self.assertEqual((restored.project, restored.runs_dir), (current.project, current.runs_dir))
-        # A run made with an age file, before WorldPop was in the GUI, cannot be restored
-        with self.assertRaisesRegex(ConfigError, "age_file is no longer used"):
-            from_manifest({"run": self.run, "inputs": {**self.files, "age_file": str(CONFIG)}}, current)
 
     def test_file_browser(self):
         (self.folder / "sub").mkdir()
@@ -960,11 +949,6 @@ class TestDrivingPreview(unittest.TestCase):
         # On a log scale, from the positive values only
         self.assertEqual(field_limits(xr.DataArray([-1.0, 0.0, 0.0, 10.0]), log=True), (10.0, 100.0))
 
-    def test_mean_age(self):
-        import numpy as np
-        # As many people at each year of age from 0 to 9: a mean of 5 years
-        self.assertAlmostEqual(mean_age(np.arange(10), np.full(10, 0.1)), 5.0)
-
     def test_driving_maps_are_not_masked(self):
         import numpy as np
         rain = open_field(self.example / "rain.nc", "rain_file")
@@ -1111,12 +1095,12 @@ class TestCalibrationTemplate(unittest.TestCase):
         # One offset per cell: the same cells
         self.assertEqual(template_regions([{"lat": 8.05, "lon": 38.55}, {"lat": 8.25, "lon": 38.75}], self.CELLS),
                          (None, {(8.05, 38.55), (8.25, 38.75)}))
-        # Regions with their size kept, and without it (calibrations made before): the size found from their boxes
+        # Regions with their size kept; without it they are not matched (regions are always kept with their size)
         boxes = regions(self.CELLS, 0.2)
         recorded = [{"lat": b["lat"], "lon": b["lon"], "members": b["members"]} for b in boxes[:2]]
         expected = {(round(b["lat"], 6), round(b["lon"], 6)) for b in boxes[:2]}
         self.assertEqual(template_regions(recorded, self.CELLS, 0.2), (0.2, expected))
-        self.assertEqual(template_regions(recorded, self.CELLS), (0.2, expected))
+        self.assertIsNone(template_regions(recorded, self.CELLS))
         # Not those of the setup now (another grid): nothing matched
         self.assertIsNone(template_regions([{"lat": 10.05, "lon": 38.55}], self.CELLS))
         moved = [{**recorded[0], "members": recorded[0]["members"][:1]}]  # A box of other cells than now
@@ -1443,7 +1427,7 @@ echo 'Program finished successfully'
         manifest = json.loads((result.run_dir / "run.json").read_text())
         self.assertEqual(manifest["prebuilt"], str(binary))
         self.assertEqual(manifest["binary_md5"], hashlib.md5(binary.read_bytes()).hexdigest())
-        # Without one, the line keeps its default: the model is built, as by a MoBILE from before -E
+        # Without one, the line says NONE: the model is built
         plain = (self.config.runs_dir / "a" / "run_MOBILE.sh").read_text()
         self.assertRegex(plain, r"(?m)^\s*prebuilt='NONE'$")
 
@@ -1519,13 +1503,6 @@ echo 'Program finished successfully'
         params = read_params(folder / "runs" / run_name(3, 2) / "params.txt")
         self.assertTrue(0.02 <= values[2, 0] <= 0.04)
         self.assertAlmostEqual(float(params["mu"]), values[2, 0] / 365)
-
-    def test_old_analysis_is_refused(self):
-        folder = create_study(self.config, self.parameters, 2, False, [3], name="old", sample_seed=1)
-        record = read_study(folder)
-        write_study(folder, {**record, "run_inputs": {**record["run_inputs"], "const": "/old/params.txt"}})
-        with self.assertRaisesRegex(ConfigError, "parameter file"):
-            run_study(folder, StudyState(), parallel=2)
 
     def test_period_is_cut_once_for_all_runs(self):
         import xarray as xr
@@ -1874,7 +1851,7 @@ class TestStudyResults(unittest.TestCase):
         for entry, of_cases in (("under5:Inew", lambda cases: cases[:5].sum() / cases.sum()),
                                 ("meanage:Inew", lambda cases: (cases * middles).sum() / cases.sum())):
             metric = metric_from_entry(entry, "sum", "mean", None, None, None, False)
-            got, _, _ = extract(folder, record, metric, [1], info, mask)
+            got, _, _ = extract(folder, metric, [1], info, mask)
             expected = [of_cases(np.array([sum(known_age_rate(k, x1, x2, day) * known_agents(k, day) for day in range(10))
                                            for k in range(17)])) for x1, x2, _ in values]
             np.testing.assert_allclose(got[1], expected, rtol=1e-5)
@@ -2137,12 +2114,14 @@ class TestRegion(unittest.TestCase):
         config = from_fields(MOBILE, "Study", "runs", dict(self.config.run), files, self.box, age_structure=self.config.age_structure)
         save_setup(config)
         self.assertEqual(load_setup(MOBILE).region, self.box)
-        manifest = {"run": dict(config.run), "inputs": files, "region": self.box, "age_structure": config.age_structure}
+        manifest = {"run": dict(config.run), "inputs": files, "region": self.box, "period": None, "age_structure": config.age_structure,
+                    "shapes": None}
         self.assertEqual(from_manifest(manifest, replace(config, region=None)).region, self.box)
-        # Runs from before regions and periods have none
-        old = {"run": dict(config.run), "inputs": files, "age_structure": config.age_structure}
-        self.assertIsNone(from_manifest(old, config).period)
-        self.assertIsNone(from_manifest(old, config).region)
+        # A run of the whole grid and all the driving data records none
+        whole = {"run": dict(config.run), "inputs": files, "region": None, "period": None, "age_structure": config.age_structure,
+                 "shapes": None}
+        self.assertIsNone(from_manifest(whole, config).period)
+        self.assertIsNone(from_manifest(whole, config).region)
         written = self.folder / "with_region.yaml"
         written.write_text(CONFIG.read_text().replace("$MOBILE", MOBILE).replace("runs_dir: runs", "runs_dir: runs\nregion: {north: 14.6, west: -17.2, south: 14.0, east: -16.4}"))
         self.assertEqual(Config.load(written).region, self.box)
@@ -2296,8 +2275,6 @@ class TestWorldPop(unittest.TestCase):
         run_dir = create_run_dir(config, name="age")
         written = (run_dir / "age_structure" / "cumm_age.txt").read_text()
         self.assertEqual(written, age_file_text(cached_summary("Global2000_2020", "SEN", 2012)))
-        with self.assertRaisesRegex(ConfigError, "age_file is no longer used"):
-            replace(config, inputs={**config.inputs, "age_file": str(CONFIG)}).validate()
         with self.assertRaisesRegex(ConfigError, "age_structure: missing"):
             replace(config, age_structure=None).validate()
         with self.assertRaisesRegex(ConfigError, "no country"):
@@ -2509,9 +2486,9 @@ class TestCalibrationData(unittest.TestCase):
         series = import_table(pd.DataFrame({"d": pd.date_range("1980-01-15", periods=n, freq="MS").strftime("%Y-%m-15"), "v": annual + five}),
                               "dated", "v", "mean", "x", date="d", period="month")
         inner = slice(60, 180)  # Away from the ends
-        low = apply_steps(series, [{"kind": "filter", "type": "low", "short": 1, "long": 2, "unit": "years"}])
+        low = apply_steps(series, [{"kind": "filter", "type": "low", "short": 1, "long": 2, "unit": "years", "missing": "interpolate", "max_gap": 3, "edges": "keep", "edge_error": 0.05}])
         self.assertLess(np.max(np.abs(low.values[inner] - five[inner])), 0.1)
-        high = apply_steps(series, [{"kind": "filter", "type": "high", "short": 2, "long": 10, "unit": "years"}])
+        high = apply_steps(series, [{"kind": "filter", "type": "high", "short": 2, "long": 10, "unit": "years", "missing": "interpolate", "max_gap": 3, "edges": "keep", "edge_error": 0.05}])
         self.assertLess(np.max(np.abs(high.values[inner] - annual[inner])), 0.1)
         # A band pass rings longer: on 50 years, judged 15 years (about two of the longest periods) from each end
         n = 600
@@ -2519,18 +2496,19 @@ class TestCalibrationData(unittest.TestCase):
         annual, five = np.sin(2 * np.pi * t_ / 12), 2 * np.sin(2 * np.pi * t_ / 60)
         long_series = import_table(pd.DataFrame({"d": pd.date_range("1960-01-15", periods=n, freq="MS").strftime("%Y-%m-15"), "v": annual + five}),
                                    "dated", "v", "mean", "x", date="d", period="month")
-        band = apply_steps(long_series, [{"kind": "filter", "type": "band", "short": 3, "long": 8, "unit": "years"}])
+        band = apply_steps(long_series, [{"kind": "filter", "type": "band", "short": 3, "long": 8, "unit": "years", "missing": "interpolate", "max_gap": 3, "edges": "keep", "edge_error": 0.05}])
         self.assertLess(np.max(np.abs(band.values[180:-180] - five[180:-180])), 0.1)
-        # A step saved before the ends were cut has no "edges": kept, with a note of how far they reach
+        # Ends kept: a note says how far they reach
         self.assertRegex(" ".join(band.notes), r"ends kept, though the filter's start-up error exceeds 5% of a cycle it keeps within [\d.]+ years at the start")
         with self.assertRaisesRegex(DataError, "longer than two values"):
-            apply_steps(series, [{"kind": "filter", "type": "high", "short": 1, "long": 2, "unit": "months"}])
+            apply_steps(series, [{"kind": "filter", "type": "high", "short": 1, "long": 2, "unit": "months", "missing": "interpolate", "max_gap": 3, "edges": "keep", "edge_error": 0.05}])
         # Missing values and missing periods: interpolated for the filter only, and put back as missing (240 months again)
         from mobile.calibration_steps import describe
         n = 240
         t_ = np.arange(n)
         annual, five = np.sin(2 * np.pi * t_ / 12), 2 * np.sin(2 * np.pi * t_ / 60)
-        low_step = {"kind": "filter", "type": "low", "short": 1, "long": 2, "unit": "years", "missing": "interpolate", "max_gap": 3}
+        low_step = {"kind": "filter", "type": "low", "short": 1, "long": 2, "unit": "years", "missing": "interpolate", "max_gap": 3,
+                    "edges": "keep", "edge_error": 0.05}
         complete = apply_steps(series, [low_step]).values
         holes = import_table(pd.DataFrame({"d": pd.date_range("1980-01-15", periods=n, freq="MS").strftime("%Y-%m-15"),
                                            "v": np.where(np.isin(t_, [100, 101]), np.nan, annual + five)}).drop(index=150),
@@ -2750,7 +2728,7 @@ class TestLogOffsetInCases(unittest.TestCase):
         """The observational model's population of each period, matched to the model's series: its errors name the case in
         general terms (periods that differ, periods not covered, N missing), and a series in the same periods passes."""
         from mobile.calibration_data import DataError, Observations
-        from mobile.calibration_model import _population
+        from mobile.calibration_model import matched_population
 
         def daily(first, last):
             days = pd.date_range(first, last, freq="D")
@@ -2759,17 +2737,17 @@ class TestLogOffsetInCases(unittest.TestCase):
 
         population = np.linspace(3e5, 4e5, 24)
         data = self.monthly(np.full(24, 30.0), population)
-        np.testing.assert_allclose(_population(self.monthly(np.ones(24)), data), population)  # Control: same periods
+        np.testing.assert_allclose(matched_population(self.monthly(np.ones(24)), data), population)  # Control: same periods
         with self.assertRaisesRegex(DataError, r"given in \(months\), but the model's series is in days.*aggregate it into months"):
-            _population(daily("1990-01-01", "1991-12-31"), data)
+            matched_population(daily("1990-01-01", "1991-12-31"), data)
         with self.assertRaisesRegex(DataError, r"6 of the model's 30 periods \(1992-01-01 to 1992-06-01\) have no period of the observations"):
-            _population(self.monthly(np.ones(30)), data)
+            matched_population(self.monthly(np.ones(30)), data)
         gaps = population.copy()
         gaps[[3, 4]] = np.nan
         with self.assertRaisesRegex(DataError, r"N is missing or not above 0 for 2 of the 24 periods compared \(1990-04-01 to 1990-05-01\)"):
-            _population(self.monthly(np.ones(24)), self.monthly(np.full(24, 30.0), gaps))
+            matched_population(self.monthly(np.ones(24)), self.monthly(np.full(24, 30.0), gaps))
         with self.assertRaisesRegex(DataError, "a column N"):
-            _population(self.monthly(np.ones(24)), self.monthly(np.full(24, 30.0)))
+            matched_population(self.monthly(np.ones(24)), self.monthly(np.full(24, 30.0)))
 
     def test_refused_without_the_observational_model(self):
         from mobile.calibration_engine import CalibrationError, _observation
@@ -2815,7 +2793,7 @@ class TestFilterEdges(unittest.TestCase):
         """Control: cycles kept by the filter, between its test cycles and at other phases, err by at most the share
         set at the values kept, and by more at those cut."""
         from scipy import signal
-        from mobile.calibration_steps import EDGE, _design, test_cycles
+        from mobile.calibration_steps import EDGE, filter_design, test_cycles
         t = np.arange(480)
         for choices, kind, periods in (({"type": "low", "long": 2}, "low", (24.0,)),
                                        ({"type": "high", "short": 18, "unit": "months"}, "high", (18.0,)),
@@ -2823,7 +2801,7 @@ class TestFilterEdges(unittest.TestCase):
             tests = np.log(test_cycles(kind, periods))
             kept_error = cut_error = 0.0
             for period in np.exp((tests[1:] + tests[:-1]) / 2):
-                gain = abs(signal.sosfreqz(_design(kind, periods), worN=[2 * np.pi / period])[1][0]) ** 2
+                gain = abs(signal.sosfreqz(filter_design(kind, periods), worN=[2 * np.pi / period])[1][0]) ** 2
                 for phase in np.linspace(0, 2 * np.pi, 7)[:-1]:
                     cycle = np.cos(2 * np.pi * t / period + phase)
                     result = self.filtered(cycle, **choices)
@@ -2885,15 +2863,18 @@ class TestFilterEdges(unittest.TestCase):
         both = comparison_figure(cut, cut, labels, m, d)
         self.assertEqual(sum(trace.name.endswith("cut at the ends") for trace in both.data), 2)
 
-    def test_old_steps_and_describe(self):
+    def test_kept_ends_and_describe(self):
+        from mobile.calibration_data import DataError
         from mobile.calibration_steps import EDGE, default_step, describe
         t = np.arange(240)
-        old = self.filtered(np.cos(2 * np.pi * t / 60), type="low", long=2, edges=None)
-        self.assertNotIn(EDGE, old.extra)
+        kept = self.filtered(np.cos(2 * np.pi * t / 60), type="low", long=2, edges="keep")
+        self.assertNotIn(EDGE, kept.extra)
         step = default_step("filter", self.monthly(t))
         self.assertEqual((step["edges"], step["edge_error"]), ("cut", 0.05))
         self.assertIn("ends cut where the filter's start-up error exceeds 5% of a cycle it keeps", describe(step))
-        self.assertNotIn("ends cut", describe({key: value for key, value in step.items() if key not in ("edges", "edge_error")}))
+        self.assertNotIn("ends cut", describe({**step, "edges": "keep"}))
+        with self.assertRaisesRegex(DataError, "choose whether the ends are cut or kept"):  # Every choice must be given
+            self.filtered(np.cos(2 * np.pi * t / 60), type="low", long=2, edges=None)
 
 
 class TestCalibrationWindows(unittest.TestCase):
@@ -3094,7 +3075,7 @@ class TestSeveralValidationWindows(TestCalibrationWindows):
             IDEAL, front_columns, front_key, sort_rows, window_columns, window_scores,
         )
         objectives = [{"name": "Correlation", "direction": "maximize"}, {"name": "RMSE", "direction": "minimize"}]
-        record = {"objectives": objectives, "validation": [list(self.HUMP), list(self.LAST)]}
+        record = {"objectives": objectives, "validation": [list(self.HUMP), list(self.LAST)], "parameters": []}
 
         def row(number, hump, last):
             return {"number": number, "state": "COMPLETE", "values": [0.5, 1.0], "params": {}, "offsets": {},
@@ -3118,7 +3099,7 @@ class TestSeveralValidationWindows(TestCalibrationWindows):
         self.assertEqual(window_scores(one, front[0]), [[0.1, 3.0]])
         self.assertEqual([r["number"] for r in sort_rows(front, "v0", True, {}, one)], [1, 2, 0])
         self.assertEqual(window_columns({"objectives": objectives}), [])  # No window: no column
-        self.assertEqual(front_columns({"objectives": objectives}), {"number", IDEAL, "o0", "o1"})
+        self.assertEqual(front_columns({"objectives": objectives, "parameters": []}), {"number", IDEAL, "o0", "o1"})
 
     def test_window_bars(self):
         import plotly.graph_objects as go
@@ -3224,7 +3205,7 @@ class TestCalibrationProgress(unittest.TestCase):
 
         html = str(calibration_tab())
         for key, title, target in STEPS:
-            box = str(step_box(key, title, target, "todo"))
+            box = str(step_box(title, target, "todo"))
             if target is None:  # Setup: opens tab 1
                 self.assertIn("data-value=", box)
                 self.assertIn("setup", box)
@@ -3238,7 +3219,7 @@ class TestCalibrationProgress(unittest.TestCase):
         from mobile.calibration_progress import WORDS, step_box
 
         for state, word in WORDS.items():
-            box = str(step_box("run", "Run", "cal-step-calibrations", state, "running on leonardo"))
+            box = str(step_box("Run", "cal-step-calibrations", state, "running on leonardo"))
             self.assertIn(f'class="cal-step {state}"', box)
             self.assertIn(f">{word}<", box)  # Not by colour alone
 
@@ -3455,7 +3436,7 @@ sleep ${FAKE_SLEEP:-0}
 
         means = cell_means(self.root / "temperature.nc", self.cells)
         np.testing.assert_allclose(means, self.t2m.mean(axis=0).ravel())
-        temperature = {"cells": self.cells, "means": means}
+        temperature = {"cells": self.cells, "means": means, "ordered": True}
         for dT_1, gap in ((-2.0, 0.0), (1.5, 0.0), (0.0, 2.5)):
             offsets = offsets_from(temperature, {"dT_1": dT_1, "gap_2": gap})
             self.assertAlmostEqual(means[1] + offsets["dT_2"] - (means[0] + offsets["dT_1"]), gap)  # East above west by the gap
@@ -3562,7 +3543,7 @@ sleep ${FAKE_SLEEP:-0}
 
         window = ("2002-07-01", "2002-12-31")
         objectives = [{**objective, "data_raw": str(self.data), "data_steps": []} for objective in self.objectives()]
-        for given, why, wrong in ((self.objectives(), "add the objective again", window), (objectives, "no observations", ("1990-01-01", "1990-12-31")),
+        for given, why, wrong in ((self.objectives(), "does not keep", window), (objectives, "no observations", ("1990-01-01", "1990-12-31")),
                                   (objectives, "start before", window[::-1])):
             with self.assertRaisesRegex(CalibrationError, why):
                 create_calibration(self.config, given, temperature=self.temperature(), n_trials=2, validation=wrong)
@@ -4213,10 +4194,11 @@ echo "$@" >> "$HOME/scancel.txt"
         with mock.patch.dict(os.environ, {"FAKE_SACCT": "FAILED"}):
             refresh(folder)
         self.assertEqual([job["state"] for job in read_cluster(folder)["jobs"]], ["FAILED", "STOPPED (RESUMABLE)", "FAILED"])
-        # The script for LEONARDO's DCGP nodes, as the settings default to
+        # The script for LEONARDO's DCGP nodes, as the settings default to, with the user's account
         record = read_calibration(folder)
         record["setup"]["run"]["threads"] = 7
-        script = job_script(ClusterSettings(), record, "/leonardo_work/try26_garrido/calibration/x")
+        self.assertNotIn("--account", job_script(ClusterSettings(), record, "/x"))  # No account of anyone's by default
+        script = job_script(ClusterSettings(account="try26_garrido"), record, "/leonardo_work/try26_garrido/calibration/x")
         for line in ("#SBATCH --account=try26_garrido", "#SBATCH --partition=dcgp_usr_prod", "#SBATCH --cpus-per-task=112",
                      "#SBATCH --exclusive", "#SBATCH --signal=B:TERM@60", "unset PYTHONPATH",
                      "module load python/3.11.7 > /dev/null 2>&1",
@@ -4653,7 +4635,7 @@ echo "64200001|cal_x|PENDING|0:00|20:00|(Priority)"
 
         from mobile.calibration_cli import EXIT_ERROR, calibrate
         from mobile.calibration_engine import (CalibrationError, create_calibration, open_study, read_calibration, run_calibration,
-                                               set_trials, write_calibration)
+                                               set_trials)
         from mobile.cluster import REMOTE_FIELDS, job_script
         from mobile.sensitivity_runs import StudyState
 
@@ -4669,17 +4651,12 @@ echo "64200001|cal_x|PENDING|0:00|20:00|(Priority)"
         self.assertEqual((record["n_trials"], record["completed"], record["status"]), (5, 5, "finished"))
         trials = {t.number: t.values for t in open_study(folder, record).trials}
         self.assertEqual({number: trials[number] for number in first}, first)  # The first three as they were
-        # Refused: fewer than completed, not a whole number, a calibration of an earlier version
+        # Refused: fewer than completed, not a whole number
         out = io.StringIO()
         self.assertEqual(calibrate(str(folder), parallel=1, out=out, trials=4), EXIT_ERROR)
         self.assertIn("5 trials have completed already", out.getvalue())
         with self.assertRaisesRegex(CalibrationError, "whole number"):
             set_trials(folder, 2.5)
-        old = {**record}
-        del old["version"]
-        write_calibration(folder, old)
-        with self.assertRaisesRegex(CalibrationError, "earlier version"):
-            set_trials(folder, 10)
         # On a cluster: the job raises them first, and Refresh brings the record's number back
         from dataclasses import replace as replaced
         settings, _ = self.cluster()
@@ -4888,7 +4865,7 @@ echo "64200001|cal_x|PENDING|0:00|20:00|(Priority)"
         with self.assertRaises(OSError):  # Its drivers are not: the GUI says so in the panel's place
             driver_panel(trial_folder(folder, off) / "seed_12345", "t2m", "month", "mean")
         driver_panel(trial_folder(folder, min(front)) / "seed_12345", "t2m", "month", "mean")
-        # Control: a trial off the front without its series (as made by an earlier version, drawn from its output) is left whole
+        # Control: a trial off the front without its series (drawn from its output) is left whole
         study = open_study(folder, read_calibration(folder))
         objectives = resolved(folder, read_calibration(folder))["objectives"]
         old, new = sorted(set(row["number"] for row in rows) - front)[:2]
@@ -4948,25 +4925,10 @@ echo "64200001|cal_x|PENDING|0:00|20:00|(Priority)"
         self.assertIn("ValueError: not foreseen", failure_of(folder, 0))
         self.assertEqual(read_calibration(folder)["status"], "stopped")
 
-    def test_earlier_versions_are_not_resumed(self):
-        from mobile.calibration_engine import (CalibrationError, calibration_label, create_calibration, read_calibration, run_calibration,
-                                               write_calibration)
-        from mobile.sensitivity_runs import StudyState
-
-        folder = create_calibration(self.config, self.objectives(), temperature=self.temperature(), n_trials=2, name="old")
-        record = read_calibration(folder)
-        self.assertNotIn("earlier version", calibration_label(folder, record))
-        del record["version"]  # As made before versions
-        write_calibration(folder, record)
-        self.assertIn("earlier version: cannot be resumed", calibration_label(folder, record))
-        with self.assertRaisesRegex(CalibrationError, "earlier version"):
-            run_calibration(folder, StudyState())
-        self.assertFalse((folder / "trials").exists())  # Nothing was run
-
     def test_no_start_trial_outside_the_ranges(self):
         from mobile.calibration_engine import baseline
 
-        temperature = {"cells": self.cells, "means": [17.0, 19.0], "first": (-3.0, 3.0), "gap": (0.0, 5.0)}
+        temperature = {"cells": self.cells, "means": [17.0, 19.0], "first": (-3.0, 3.0), "gap": (0.0, 5.0), "ordered": True}
         self.assertEqual(baseline(temperature), {"dT_1": 0.0, "gap_2": 2.0})
         self.assertIsNone(baseline({**temperature, "first": (0.5, 3.0)}))  # dT_1 = 0 is not allowed
         self.assertIsNone(baseline({**temperature, "gap": (0.0, 1.0)}))   # Their own difference is not allowed
@@ -4993,7 +4955,10 @@ class TestCalibrationModel(unittest.TestCase):
         self.folder = Path(folder.name)
 
     def test_model_series(self):
-        from mobile.calibration_model import default_aggregation, model_series, run_choices
+        from mobile.calibration_model import chosen_seeds, default_aggregation, members_mean, model_members, run_choices
+
+        def model_series(folder, name, space="people", seed=None):  # As the Model box reduces a run or the seeds of a band
+            return members_mean(model_members(folder, name, space, seed), chosen_seeds(folder, seed))
         from mobile.calibration_steps import apply_steps
         from mobile.cells import cell_areas
         days = 59  # January and February 2001
@@ -5120,7 +5085,7 @@ class TestCalibrationModel(unittest.TestCase):
 
     def test_vector_densities_on_a_twin_axis(self):
         from mobile.calibration_data import DataError
-        from mobile.calibration_model import driver_panel, model_series
+        from mobile.calibration_model import driver_panel, model_members
         from mobile.calibration_steps import apply_steps
         from mobile.plots import comparison_figure
         days = 59
@@ -5137,7 +5102,7 @@ class TestCalibrationModel(unittest.TestCase):
         self.assertEqual([label for label, _ in panel], ["Vector density", "Infective vector density"])
         np.testing.assert_allclose([series.values[0] for _, series in panel], [2.0, 0.004], rtol=1e-6)
         monthly = [{"kind": "aggregate", "period": "month", "how": "sum", "complete": True, "days": 1}]
-        model = apply_steps(model_series(run, "Inew"), monthly)
+        model = apply_steps(model_members(run, "Inew")[0], monthly)
         figure = comparison_figure(model, model, [model.label(i) for i in range(len(model))], model.values, model.values,
                                    drivers=[("t2m", "Temperature", driver_panel(run, "t2m", "month", "mean")), ("vectors", "Vector densities", panel)])
         axes = {trace.name: trace.yaxis for trace in figure.data}
@@ -5170,7 +5135,7 @@ class TestCalibrationModel(unittest.TestCase):
         from mobile.calibration_ui import metrics_table
         model, data = np.array([1.0, 2.0, 4.0]), np.array([1.5, 2.0, 3.0])
         values = metrics(model, data)
-        html = str(metrics_table(values, SimpleNamespace(units="cases"), SimpleNamespace(units="cases"), [("Calibration window", values), ("Validation window", None)]))
+        html = str(metrics_table(values, SimpleNamespace(units="cases"), [("Calibration window", values), ("Validation window", None)]))
         for key, text in METRICS.items():
             self.assertEqual(text.split(":")[0] in html, key not in ENSEMBLE, key)
 
@@ -5411,15 +5376,12 @@ class TestPopulationGrowth(unittest.TestCase):
         self.assertIn("annual growth factor", growth_problems({"growth": "1.02"})[0])
 
     def test_run_script_line(self):
-        from mobile.config import ConfigError
-        from mobile.rundir import growth_value
-        with_line = "            growth='NONE'\nvar_38=\"-G ${growth}\"\n"
-        self.assertEqual(growth_value(with_line, 1.0213), {"growth": "1.021300"})
-        self.assertEqual(growth_value(with_line, 0), {"growth": "'NONE'"})
-        without = "            counterfactual=0\n"
-        self.assertEqual(growth_value(without, 0), {})  # A MoBILE from before the growth mode runs as it did
-        with self.assertRaisesRegex(ConfigError, "needs a MoBILE whose utils/run_MOBILE.sh passes it"):
-            growth_value(without, 1.0213)
+        work_in_a_scratch_folder(self)
+        config = Config.load(CONFIG)
+        grown = create_run_dir(replace(config, inputs={**config.inputs, "growth": 1.0213}), "grown")
+        self.assertRegex((grown / "run_MOBILE.sh").read_text(), r"(?m)^\s*growth=1.021300$")
+        plain = create_run_dir(config, "plain")  # Control: without growth, the line says so
+        self.assertRegex((plain / "run_MOBILE.sh").read_text(), r"(?m)^\s*growth='NONE'$")
 
 class TestResultsStep(unittest.TestCase):
     """The calibration's Results step is final only when its Run step is: a front while it runs is partial."""
@@ -5446,7 +5408,8 @@ class TestTrendInTheCard(unittest.TestCase):
     def test_trend_column_and_text(self):
         from mobile.calibration_run_ui import TREND, front_columns, sort_rows, trend_said
         objectives = [{"name": "o", "direction": "minimize"}]
-        plain = {"objectives": objectives, "temperature": {"means": [14.0, 16.0], "first": [-3, 3], "gap": [0, 4]}}
+        plain = {"objectives": objectives, "temperature": {"means": [14.0, 16.0], "first": [-3, 3], "gap": [0, 4], "ordered": True},
+                 "parameters": []}
         trended = {**plain, "temperature": {**plain["temperature"], "trend": [-0.5, 1.5], "trend_centre": "1991-12-31"}}
         self.assertNotIn(TREND, front_columns(plain))  # Control: no trend, no column
         self.assertIn(TREND, front_columns(trended))
@@ -5600,7 +5563,8 @@ class TestObservationModelInTheGui(unittest.TestCase):
         self.assertEqual(observation_said(observation), "Observational model: reported cases negative binomial around ρ̄ × the "
                                                         "model's, ρ̄ 0.05–1 and k 0.5–50 (both calibrated, log-uniform), 500 draws per trial")
         objectives = [{"name": "Timing", "direction": "maximize"}, {"name": "Level", "direction": "minimize"}]
-        record = {"objectives": objectives, "observation": observation, "validation": [["1989-01-01", "1993-12-31"], ["1998-01-01", "2003-12-31"]]}
+        record = {"objectives": objectives, "observation": observation, "validation": [["1989-01-01", "1993-12-31"], ["1998-01-01", "2003-12-31"]],
+                  "parameters": []}
         self.assertEqual(coverage_parts(record), [("calibration", "calibration"), ("validation_1", "validation 1"),
                                                   ("validation_2", "validation 2")])
         self.assertTrue({"p:obs_rho", "p:obs_k", "c:calibration:0", "c:validation_2:1"} <= front_columns(record))
@@ -5611,7 +5575,7 @@ class TestObservationModelInTheGui(unittest.TestCase):
         self.assertEqual(numbers("p:obs_rho", True), [2, 0, 1])
         self.assertEqual(numbers("c:calibration:0", True), [2, 0, 1])  # Trial 1 has no coverage: last
         # Control: without the observational model, no column of it
-        plain = {"objectives": objectives}
+        plain = {"objectives": objectives, "parameters": []}
         self.assertEqual(coverage_parts(plain), [])
         self.assertEqual(front_columns(plain), {"number", IDEAL, "o0", "o1"})
         self.assertEqual(observation_said(None), "")
@@ -5768,8 +5732,8 @@ class TestObjectiveLimitsInTheGui(unittest.TestCase):
                 row(2, 0.3, alive, {"Decadal_level": 0.3, "Timing": -0.1}),  # Beyond one limit only
                 row(3, 0.6, dead, {"Decadal_level": 0.1, "Timing": 0.2}),  # Both
                 row(4, None, None, state="RUNNING")]
-        self.assertEqual([died_out(r["violation"], r["persistence"], r["limits"]) for r in rows], [False, True, False, True, False])
-        self.assertFalse(died_out(0.3, some, {"Decadal_level": 0.3}))  # Beyond a limit, two of three seeds died out
+        self.assertEqual([died_out(r["violation"], r["persistence"]) for r in rows], [False, True, False, True, False])
+        self.assertFalse(died_out(0.3, some))  # Beyond a limit, two of three seeds died out
         self.assertEqual(infeasible_counts(record, rows), (4, 2, {"Decadal_level": 2, "Timing": 1}))
         notes = infeasible_notes(record, rows)
         self.assertIn("In 2 of the 4 completed trials transmission died out", notes[0])
@@ -5780,9 +5744,9 @@ class TestObjectiveLimitsInTheGui(unittest.TestCase):
         self.assertIn("beyond a limit", results_state("finished", 4, 4, 0, limited=True)[1])
         # Controls: without limits, as before - an infeasible trial is one where transmission died out, with the same note
         plain = {"objectives": [self.objective("bias", self.LOG)]}
-        old = [row(0, 0.4, None), row(1, -1.0, None)]  # Trials from before persistence was kept
-        self.assertEqual(infeasible_counts(plain, old), (2, 1, {}))
-        self.assertEqual(infeasible_notes(plain, old), ["In 1 of the 2 completed trials transmission died out (infeasible: kept out of "
+        unlimited = [row(0, 0.4, dead), row(1, -1.0, alive)]
+        self.assertEqual(infeasible_counts(plain, unlimited), (2, 1, {}))
+        self.assertEqual(infeasible_notes(plain, unlimited), ["In 1 of the 2 completed trials transmission died out (infeasible: kept out of "
                                                         "the front, and the sampler learns where that happens). Results › Epidemic or "
                                                         "endemic shows them."])
         self.assertEqual(limits_said(plain["objectives"]), "")
@@ -5819,8 +5783,8 @@ class TestFrontTableAndViews(unittest.TestCase):
         self.assertEqual(comparison_choice("v0"), (VIEW, 0))
         self.assertEqual(comparison_name(record, VIEW, 0), "monthly (view, not optimised)")
         self.assertEqual(comparison_name(record, OBJECTIVE, 1), "level")
-        # Control: a calibration from before the views offers its objectives only
-        self.assertEqual(comparison_choices({"objectives": record["objectives"]}), {"0": "season", "1": "level"})
+        # Control: a calibration without views offers its objectives only
+        self.assertEqual(comparison_choices({"objectives": record["objectives"], "views": []}), {"0": "season", "1": "level"})
 
 
 if __name__ == "__main__":

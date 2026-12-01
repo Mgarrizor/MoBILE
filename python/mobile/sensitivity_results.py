@@ -215,7 +215,7 @@ def analysis_mask(record, info):
     return mask_like(template, grid)
 
 
-def extract(folder, record, metric, seeds, info, mask, progress=None):
+def extract(folder, metric, seeds, info, mask, progress=None):
     """({seed: values of every run, one row per run in the order of the samples}, the flat indices of the cells for a
     map, month by month or by age band (None for a number per run), the first day of each month or the label of each
     age band (None otherwise)), from the outputs or, if read before, from metrics/. Month by month and by age band,
@@ -438,7 +438,7 @@ def analyse_study(folder, record, metric, progress=None):
     if metric.space == "none" and not metric.by_month and metric.age != "bands" and info["lat"].size * info["lon"].size == 1:
         raise ValueError(SINGLE_CELL_MAP)
     mask = analysis_mask(record, info)
-    values, cells, layers = extract(folder, record, metric, seeds, info, mask, progress)
+    values, cells, layers = extract(folder, metric, seeds, info, mask, progress)
     parameters = study_parameters(record)
     if layers is not None:
         result = monthly_analysis(parameters, [values[seed] for seed in seeds], record["second_order"], seed=record["sample_seed"])

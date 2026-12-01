@@ -98,7 +98,7 @@ def run_count_formula(n, parameters, second_order=True, seeds=1):
     return f"{formula} = {numbers} = {run_count(n, parameters, second_order, seeds):,} runs"
 
 
-def design_problems(parameters, n, second_order=True):
+def design_problems(parameters, n):
     """What prevents sampling, as sentences; empty if nothing."""
     problems = []
     if len(parameters) < 2:
@@ -121,7 +121,7 @@ def unit_problem(parameters):
 def sample(parameters, n, second_order=True, seed=None):
     """(points of [0, 1], parameter values): one row per run, one column per parameter, in the order SALib
     expects their outputs back."""
-    problems = design_problems(parameters, n, second_order)
+    problems = design_problems(parameters, n)
     if problems:
         raise ValueError(" ".join(problems))
     unit = sobol_sample.sample(unit_problem(parameters), n, calc_second_order=second_order, scramble=True, seed=seed)

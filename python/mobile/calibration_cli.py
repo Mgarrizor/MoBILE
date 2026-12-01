@@ -31,7 +31,7 @@ def cores():
         return os.cpu_count() or 1
 
 
-def deadline_from(end_time=None, environ=os.environ):
+def deadline_from(end_time=None):
     """Seconds since the epoch by which the trials must have ended: DEADLINE_MARGIN before --end-time (ISO, local time
     unless it says otherwise) or the end of the Slurm job; None without either."""
     if end_time:
@@ -39,8 +39,8 @@ def deadline_from(end_time=None, environ=os.environ):
             end = datetime.datetime.fromisoformat(end_time).timestamp()
         except ValueError:
             raise CalibrationError(f"--end-time {end_time!r}: give a date and time, e.g. 2026-11-12T08:00") from None
-    elif environ.get("SLURM_JOB_END_TIME", "").strip().isdigit():
-        end = float(environ["SLURM_JOB_END_TIME"])
+    elif os.environ.get("SLURM_JOB_END_TIME", "").strip().isdigit():
+        end = float(os.environ["SLURM_JOB_END_TIME"])
     else:
         return None
     return end - DEADLINE_MARGIN

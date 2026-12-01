@@ -22,7 +22,7 @@ from .calibration_data import (
 from .calibration_engine import log_base
 from .calibration_metrics import DIRECTIONS, ENSEMBLE, METRICS, metrics, pair
 from .calibration_model import (
-    DRIVERS, SEED_MEAN, SPACES, _population, chosen_seeds, default_aggregation, driver_panel, members_mean, model_members, process_both,
+    DRIVERS, DRIVERS_TIP, SEED_MEAN, SPACES, chosen_seeds, default_aggregation, driver_panel, matched_population, members_mean, model_members, process_both,
     run_choices,
     run_elsewhere, run_seeds, run_variables, seed_spread, shared_span, validation_parts, validation_windows,
 )
@@ -63,8 +63,8 @@ def calibration_tab():
              "Data box loads observations, each processed by steps you choose, and the comparison below pairs them on the "
              "periods they share and gives the metrics. Several such objectives are then optimised together with ",
              ui.a("Optuna", href=OPTUNA_URL, target="_blank"), ". Add each comparison you want to fit as an objective, then run the "
-             "calibration in the last card. This tab is in development: the results views (Optuna's figures, the distributions of "
-             "the parameters) come next.", class_="text-muted"),
+             "calibration in the last card, and follow its trials, its Pareto front and Optuna's figures below it. This tab is in "
+             "development.", class_="text-muted"),
         _how_to_calibrate(),
         ui.layout_columns(ui.div(anchor("model"), _model_box()), ui.div(anchor("data"), _data_box()), col_widths=(6, 6)),
         anchor("compared"),
@@ -159,10 +159,7 @@ def _comparison_card():
                         "their timing by eye when their levels differ, e.g. because only part of the cases are reported. The "
                         "metrics are not changed."), value=False),
         ui.div(
-            ui.tags.strong(with_tip("Possible drivers", "Rainfall and temperature as the model read them, and the vector densities "
-                                    "it gave (each the mean over the simulated cells of the run in the Model box), each processed on its "
-                                    "own and drawn below, within the periods the model and the data share. The infective vector density, "
-                                    "much lower, has its own scale at the right. All the panels zoom together."), class_="small"),
+            ui.tags.strong(with_tip("Possible drivers", DRIVERS_TIP.format(run="the run in the Model box")), class_="small"),
             *[driver_controls(name) for name in DRIVERS],
             class_="border rounded p-2 mb-2",
         ),
@@ -381,11 +378,11 @@ def step_controls(step, number, count, before, others, prefix=DATA, model_popula
                                     "are filled by a straight line only for the filter to run, and put back as missing after; the "
                                     "notes say how many. Filter each stretch separately: no interpolation. Either way, longer gaps "
                                     "split the series into stretches filtered separately, and stretches too short for the cut-off "
-                                    "stay missing."), FILTER_MISSING, selected=step.get("missing", "interpolate"), width="100%"),
+                                    "stay missing."), FILTER_MISSING, selected=step["missing"], width="100%"),
                     when("missing", "interpolate", ui.input_numeric(sid("max_gap"), with_tip("N (values)", "The longest gap, in values "
                                                                     "(e.g. months), bridged for the filter only and left missing after. "
                                                                     "A longer gap splits the series into stretches filtered separately."),
-                                                                    value=step.get("max_gap", 3), min=1, step=1)),
+                                                                    value=step["max_gap"], min=1, step=1)),
                     col_widths=(9, 3), fill=False),
                 ui.layout_columns(
                     ui.input_select(sid("edges"), with_tip("Ends", "At each end of the series (and of each stretch between "
@@ -395,11 +392,11 @@ def step_controls(step, number, count, before, others, prefix=DATA, model_popula
                                     "exceeds the share below of a cycle's amplitude. "
                                     "Cut them: they are missing, so never compared with the model, and shown shaded in red in the "
                                     "plots. Keep them: only a note says how far they reach. The notes give the numbers."),
-                                    EDGES, selected=step.get("edges", "keep"), width="100%"),
+                                    EDGES, selected=step["edges"], width="100%"),
                     when("edges", "cut", ui.input_numeric(sid("edge_error"), with_tip("Error kept (%)", "The largest start-up "
                                                           "error kept, as a percentage of the amplitude of a cycle the filter "
                                                           "keeps: smaller cuts more."),
-                                                          value=round(100 * float(step.get("edge_error", EDGE_ERROR)), 2), min=0.5, max=50, step=0.5)),
+                                                          value=round(100 * float(step["edge_error"]), 2), min=0.5, max=50, step=0.5)),
                     col_widths=(9, 3), fill=False)]
     else:
         body = [ui.layout_columns(
@@ -557,7 +554,7 @@ def with_population(observations, step, population):
     cannot be matched."""
     if population is None or not in_cases(step) or POPULATION in observations.extra:
         return observations
-    return replace(observations, extra={**observations.extra, POPULATION: _population(observations, population)})
+    return replace(observations, extra={**observations.extra, POPULATION: matched_population(observations, population)})
 
 
 def peopled(members, steps, others, population):
@@ -570,7 +567,7 @@ def peopled(members, steps, others, population):
     return [with_population(apply_steps(member, steps[:first], others), steps[first], population) for member in members], steps[first:]
 
 
-def metrics_table(values, model, data, parts=()):
+def metrics_table(values, data, parts=()):
     """The metrics as an HTML table: name, value and what it means; with parts [(title, values or None)], e.g. the
     calibration and validation years, a column for each after the whole period."""
     def shown(found, key):
@@ -1387,7 +1384,7 @@ def calibration_server(input, output, session, setup, setup_state):
         result = paired()
         if isinstance(result, str):
             return None
-        model_values, data_values, m, d, labels, values, span = result
+        model_values, data_values, _, _, labels, values, span = result
         units = None
         if model_values.units.strip() != data_values.units.strip():
             units = ui.p(f"The units differ by name: model in {model_values.units or 'no units'}, data in {data_values.units or 'no units'}. "
@@ -1401,7 +1398,7 @@ def calibration_server(input, output, session, setup, setup_state):
             ui.p("With the validation windows of the Calibration card on: the metrics of all the years, then those of the "
                  "calibration window (the years the calibration uses) and of each validation window (left out of it), each cut "
                  "before the steps, as the calibration does.", class_="small mb-1") if split_metrics() else None,
-            metrics_table(values, model_values, data_values, split_metrics()),
+            metrics_table(values, data_values, split_metrics()),
         )
 
     def prepared():
@@ -1414,7 +1411,7 @@ def calibration_server(input, output, session, setup, setup_state):
         except ConfigError:
             states = {"setup": (DOING, "fix it in tab 1")}
         name = model_name()[0]
-        model_values, model_problem = model.processed()
+        model_values, _ = model.processed()
         states["model"] = ((DONE, name) if model_values is not None
                            else (DOING, "check the steps") if model_raw_or_error()[0] is not None
                            else (DOING, "choose an output") if name else (TODO, None))

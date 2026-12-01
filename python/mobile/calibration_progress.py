@@ -117,7 +117,7 @@ def anchor(key):
     return ui.span(id=target, class_="cal-step-anchor")
 
 
-def step_box(key, title, target, state, note=None, number=None):
+def step_box(title, target, state, note=None, number=None):
     """The box of a step; collapsed, only its number shows (number), in the colour of its state."""
     link = {"href": "#", "onclick": TO_SETUP} if target is None else {"href": f"#{target}"}
     said = f"{number}. " if number else ""
@@ -151,7 +151,7 @@ def progress_server(input, prepared, what, stored, activity, chosen_input):
         before, seen["activity"] = seen["activity"], now
         if before is None or now == before:
             return
-        (data_before, run_before, objectives_before), (data_now, run_now, objectives_now) = before, now
+        (data_before, run_before, objectives_before), (data_now, _, objectives_now) = before, now
         if data_before == data_now and objectives_before == objectives_now and not run_before:
             return
         ui.update_radio_buttons("cal_steps_follow", selected=NEW)
@@ -177,5 +177,5 @@ def progress_server(input, prepared, what, stored, activity, chosen_input):
             if k:
                 items.append(ui.div("↓", class_="cal-step-arrow", **{"aria-hidden": "true"}))
             state, note = states.get(key, (TODO, None))
-            items.append(step_box(key, title, target, state, note, number=k + 1))
+            items.append(step_box(title, target, state, note, number=k + 1))
         return ui.div(*items, class_="cal-steps", role="list")

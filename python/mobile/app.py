@@ -24,7 +24,7 @@ from .outcome import RunState, load_outcome, run_label, run_model, run_name_prob
 from .parameters import shown_parameters, slider_parameters, slider_start, species_changes, species_spec, to_model, to_shown
 from .species import ECOLOGY_DISEASE, VECTORS, model_said, vectors_for
 from .plots import (
-    BOX, COLOUR_MAPS, LAND, age_cumulative_figure, age_fit_figure, age_heterogeneity_figure, age_sex_figure, cell_figure, envelope_figure, grid_figure, map_figure, message_figure,
+    BOX, COLOUR_MAPS, age_cumulative_figure, age_fit_figure, age_heterogeneity_figure, age_sex_figure, cell_figure, envelope_figure, grid_figure, map_figure, message_figure,
     MAX_DOTS, DOT_COLOURS, add_dot, default_dot, dot_label, move_dot, next_cells, remove_dot, send_figure, sig, snap_to_cell,
 )
 from .checks import driving_days, driving_problems
@@ -392,12 +392,12 @@ def create_app(config):
                 vec = config.run["vecID"]
                 if vec != species_key()[0]:
                     # Its own species' values, put on the sliders once its setup is applied (follow_species)
-                    pending_species.set({"vec": vec, "values": {name: float(value) for name, value in record.get("params", {}).items()
+                    pending_species.set({"vec": vec, "values": {name: float(value) for name, value in record["params"].items()
                                                                 if name in species_changes(vec, species_key()[0])
-                                                                and name not in {p["name"] for p in record.get("parameters", [])}}})
+                                                                and name not in {p["name"] for p in record["parameters"]}}})
                     notes.append(f"its species, {VECTORS[vec][0]}, and its values on the sliders follow when its setup is applied")
-            calibrated = {parameter["name"] for parameter in record.get("parameters", [])}
-            pending_sliders.set({name: float(value) for name, value in record.get("params", {}).items() if name not in calibrated})
+            calibrated = {parameter["name"] for parameter in record["parameters"]}
+            pending_sliders.set({name: float(value) for name, value in record["params"].items() if name not in calibrated})
             notes.append("its fixed parameters are on the sliders and the outputs its objectives need ticked, the others off: "
                          "press Apply parameters & outputs in tab 2")
             nagent = stored["run"].get("nagent")
@@ -444,7 +444,7 @@ def create_app(config):
 
         @reactive.extended_task
         async def terrain_task(lon, lat):
-            return await asyncio.to_thread(load_terrain, lon, lat, LAND)
+            return await asyncio.to_thread(load_terrain, lon, lat)
 
         @reactive.effect
         def fetch_terrain():
@@ -1387,7 +1387,7 @@ def create_app(config):
                 await send_figure(session, "region_map", message_figure("Choose a population density file in Driving files to see the grid."))
                 return
             mode = input.setup_region()
-            region, region_grid, _ = typed_region_grid()
+            _, region_grid, _ = typed_region_grid()
             wanted = region_climate_key()
             if wanted is None:
                 title = "Population density"
@@ -2002,7 +2002,7 @@ def create_app(config):
 
         @reactive.effect
         async def draw_preview():
-            key, path, data, problem = preview_data()
+            _, _, data, problem = preview_data()
             if problem:
                 await send_figure(session, "preview_map", message_figure(problem))
                 return
@@ -2133,16 +2133,16 @@ HOST = "127.0.0.1"
 PORTS_TO_TRY = 20
 
 
-def free_port(port, host=HOST, tries=PORTS_TO_TRY):
+def free_port(port):
     """The first port from `port` on that nothing is listening on, e.g. another GUI still open."""
-    for candidate in range(port, port + tries):
+    for candidate in range(port, port + PORTS_TO_TRY):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             try:
-                probe.bind((host, candidate))
+                probe.bind((HOST, candidate))
             except OSError:
                 continue
             return candidate
-    raise OSError(f"Ports {port} to {port + tries - 1} are all in use: close another GUI, or choose one with --port")
+    raise OSError(f"Ports {port} to {port + PORTS_TO_TRY - 1} are all in use: close another GUI, or choose one with --port")
 
 
 def launch(config, port=8000, browser=True):

@@ -155,6 +155,7 @@ class BuildOnce:
 NETCDF_LOCK = threading.RLock()
 
 
+STOP_WAIT_SECONDS = 10.0  # stop_left: killed after half of it if still running after SIGTERM
 RUN_PID = "run.pid"  # In a run folder while its scripts and model run: {pid, host, started} of their process group
 
 
@@ -186,12 +187,12 @@ def _alive(group):
         return True
 
 
-def stop_left(run_dir, wait=10.0):
+def stop_left(run_dir):
     """Stop the scripts and model of a run folder if they still run on this computer although what started them died
     (e.g. a GUI closed or crashed while a calibration ran): they go on writing in the folder otherwise. By the process
     group in its RUN_PID file, only if it is still that one: its first process started when the file says, or is gone
     while others of its group still run (a group number is not given again while the group lives). Terminated, killed
-    after wait / 2 seconds if need be, and waited for. Returns whether a run was stopped; the file is removed."""
+    after STOP_WAIT_SECONDS / 2 if need be, and waited for. Returns whether a run was stopped; the file is removed."""
     path = Path(run_dir) / RUN_PID
     try:
         found = json.loads(path.read_text())
@@ -211,7 +212,7 @@ def stop_left(run_dir, wait=10.0):
                     if sign == signal.SIGTERM:
                         return False
                     break
-                until = time.time() + wait / 2
+                until = time.time() + STOP_WAIT_SECONDS / 2
                 while _alive(group) and time.time() < until:
                     time.sleep(0.05)
                 if not _alive(group):
