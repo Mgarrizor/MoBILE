@@ -125,7 +125,7 @@ def load_setup(mobile=None):
     try:
         saved = json.loads((settings_folder() / SETUP_FILE).read_text())
         return from_fields(mobile or saved["mobile"], saved["project"], saved["runs_dir"], saved["run"], saved["inputs"],
-                           saved.get("region"), saved.get("period"), saved.get("age_structure"), usable_shapes(saved.get("shapes")))
+                           saved["region"], saved["period"], saved["age_structure"], usable_shapes(saved["shapes"]))
     except (OSError, ValueError, KeyError, TypeError, ConfigError):
         return None
 
@@ -134,8 +134,8 @@ def from_manifest(manifest, current):
     """The settings with which a run was made, from its run.json, in the project and results
     folder of the current settings; with the shapes of the run, or the current ones for a run without."""
     return from_fields(current.mobile, current.project, current.runs_dir, manifest["run"], manifest["inputs"],
-                       manifest.get("region"), manifest.get("period"), manifest.get("age_structure"),
-                       usable_shapes(manifest.get("shapes", current.shapes)) or usable_shapes(current.shapes))
+                       manifest["region"], manifest["period"], manifest["age_structure"],
+                       usable_shapes(manifest["shapes"]) or usable_shapes(current.shapes))
 
 
 def usable_shapes(choice):

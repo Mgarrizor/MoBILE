@@ -10,7 +10,7 @@ import netCDF4
 import numpy as np
 
 from .cells import add_bounds
-from .driving import LAT_NAMES, LON_NAMES, TIME_NAMES
+from .driving import LAT_NAMES, LON_NAMES, TIME_NAMES, first_name
 
 # In the order of the Copernicus data store
 REGION_KEYS = ("north", "west", "south", "east")
@@ -60,17 +60,13 @@ def region_ranges(lon, lat, region):
     return None if lon_range is None or lat_range is None else (lon_range, lat_range)
 
 
-def _axis_name(names, available):
-    return next(name for name in names if name in available)
-
-
 def cut_file(source, target, lon_limits, lat_limits, steps=None):
     """Copy a netCDF file with only the cells whose coordinates are within the limits (None: all) and, if
     `steps` is (first, last), only those steps in time, keeping its format, attributes, fill values and types
     as they are. Returns the number of (lon, lat) cells kept."""
     with netCDF4.Dataset(source) as data, netCDF4.Dataset(target, "w", format=data.data_model) as cut:
         data.set_auto_maskandscale(False)
-        lon_dim, lat_dim = _axis_name(LON_NAMES, data.dimensions), _axis_name(LAT_NAMES, data.dimensions)
+        lon_dim, lat_dim = first_name(LON_NAMES, data.dimensions), first_name(LAT_NAMES, data.dimensions)
         keep = {}
         for dim, limits in ((lon_dim, lon_limits), (lat_dim, lat_limits)):
             coords = np.asarray(data.variables[dim][:], dtype="float64")

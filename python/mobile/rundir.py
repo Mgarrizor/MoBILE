@@ -10,7 +10,6 @@ from .config import MAX_PATH_LENGTH, ConfigError
 from .grid import pop_coordinates
 from .period import day_range, period_days
 from .region import cut_inputs
-from .species import RUN_DEFAULTS
 from .worldpop import age_file_text, prepare
 
 OUTPUT_NAME = "output"
@@ -39,37 +38,6 @@ def fill_template(template, values, threads, mobile):
 
     first_line, rest = filled.split("\n", 1)
     return f"{first_line}\n\nexport MOBILE={mobile}  # Added by the wrapper\n{rest}"
-
-
-GROWTH_LINE = re.compile(r"^[ \t]*growth=", re.M)  # In run_MOBILE.sh of a MoBILE with the growth mode (mobile.sh -G)
-
-
-def growth_value(template, growth):
-    """{"growth": value} for the line of run_MOBILE.sh that passes -G: 'NONE' for no growth; {} for a template without
-    the line (a MoBILE from before the growth mode), unless there is growth, which it cannot run: ConfigError."""
-    if GROWTH_LINE.search(template):
-        return {"growth": f"{float(growth):.6f}" if growth else "'NONE'"}
-    if growth:
-        raise ConfigError("population growth needs a MoBILE whose utils/run_MOBILE.sh passes it to the model (a line "
-                          "growth=…, with -G ${growth}): update MoBILE, or turn the growth off")
-    return {}
-
-
-SPECIES_LINES = {"vectorID": "vecID", "ecology": "ecology"}  # Lines of run_MOBILE.sh (mobile.sh -V, -e): run keys
-
-
-def species_values(template, run):
-    """{"vectorID": …, "ecology": …} for the lines of run_MOBILE.sh that pass -V and -e; without a line (a MoBILE from
-    before the species and the ecology mode) it is left out, unless its value is not the default, which that MoBILE
-    cannot run: ConfigError."""
-    values = {}
-    for line, key in SPECIES_LINES.items():
-        if re.search(rf"^[ \t]*{line}=", template, re.M):
-            values[line] = run[key]
-        elif run[key] != RUN_DEFAULTS[key]:
-            raise ConfigError(f"{'the vector species' if key == 'vecID' else 'vector ecology only'} needs a MoBILE whose "
-                              f"utils/run_MOBILE.sh passes it to the model (a line {line}=…): update MoBILE")
-    return values
 
 
 def new_run_id():
@@ -134,13 +102,12 @@ def create_run_dir(config, name=None, prebuilt=None):
         "const": "'params.txt'",
         "output_file": output_file,
         "imm_forcing": f"'{inputs.get('imm_forcing', 'NONE')}'",
+        "growth": f"{float(inputs['growth']):.6f}" if inputs["growth"] else "'NONE'",
+        "vectorID": config.run["vecID"],
+        "ecology": config.run["ecology"],
+        "prebuilt": f"'{prebuilt}'" if prebuilt is not None else "'NONE'",
     }
-    if prebuilt is not None:
-        # Only then: a MoBILE from before -E has no such line, and its runs still build as they always did
-        values["prebuilt"] = f"'{prebuilt}'"
     template = (Path(config.mobile) / "utils" / "run_MOBILE.sh").read_text()
-    values.update(growth_value(template, inputs.get("growth", 0)))
-    values.update(species_values(template, config.run))
     script = fill_template(template, values, config.run["threads"], config.mobile)
     (run_dir / "run_MOBILE.sh").write_text(script)
     return run_dir

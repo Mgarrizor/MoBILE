@@ -12,8 +12,6 @@ VECTORS = {
     10: ("Ae. albopictus", None, 2),
     11: ("Ae. aegypti", None, 2),
 }
-VECTOR_GENERA = {"Anopheles": (0, 1, 2), "Aedes": (10, 11)}
-DEFAULT_VECTOR = 0
 VECTOR_BORNE = {spec[2] for spec in VECTORS.values()}  # The diseases a species is chosen for (not cholera)
 ECOLOGY_DISEASE = 1  # mobile.sh -e 1 needs -v 1 -d 1
 RUN_DEFAULTS = {"vecID": 0, "ecology": 0}  # Optional run keys: a setup without them is An. gambiae, coupled

@@ -33,6 +33,7 @@ ETOPO_URL = "https://coastwatch.pfeg.noaa.gov/erddap/griddap/ETOPO_2022_v1_15s.n
 TERRAIN_EXAGGERATION = 5.0  # Relief at this scale is too flat to see otherwise
 TIMEOUT_SECONDS = 60
 PADDING_DEGREES = 2.0  # Around the grid, for zooming out
+SINGLE_CELL_DEGREES = 0.05  # The size of a single cell without cell bounds (cell_size)
 TERRAIN_SAMPLES = 800  # Elevations across the longer side of the terrain, at most: its resolution, from the size of the area
 SHADOW_ALPHA, LIGHT_ALPHA = 0.55, 0.3  # The most a slope darkens or lightens the colours under it
 
@@ -119,13 +120,13 @@ def _lines(geometries):
     return {"x": x, "y": y}
 
 
-def cell_size(lat, lon, single=0.05, known=None):
+def cell_size(lat, lon, known=None):
     """(degrees of latitude, of longitude) of a grid cell. A single coordinate takes its size from known, the (latitude,
     longitude) sizes from the cell bounds of its file (cells.cell_steps), if any; else, a stripe one cell wide takes the
-    size of the other direction, as the cells are square; a single cell without bounds, single."""
+    size of the other direction, as the cells are square; a single cell without bounds, SINGLE_CELL_DEGREES."""
     known = known or (None, None)
     steps = [abs(float(values[1]) - float(values[0])) if len(values) > 1 else known[i] for i, values in enumerate((lat, lon))]
-    fallback = next((step for step in steps if step), single)
+    fallback = next((step for step in steps if step), SINGLE_CELL_DEGREES)
     return tuple(step or fallback for step in steps)
 
 
@@ -197,12 +198,11 @@ def _shading(elevation, lats, lons, cached=None):
     return terrain
 
 
-def load_terrain(lon, lat, land_colour=None):
+def load_terrain(lon, lat):
     """Shaded relief of a grid and the area around it (PADDING_DEGREES) from ETOPO 2022, as a shading to lay over the map:
     transparent on flat ground and at sea, darker on the slopes facing away from the light, lighter on those facing it;
     None if it cannot be obtained. Its resolution is set by the size of the area (about TERRAIN_SAMPLES across it, at
-    most the 15 arc-seconds of the source), so a small area gets as much detail as a large one. land_colour: not used
-    (the land keeps its colour under the shading), kept for the callers."""
+    most the 15 arc-seconds of the source), so a small area gets as much detail as a large one."""
     west, east = float(min(lon)) - PADDING_DEGREES, float(max(lon)) + PADDING_DEGREES
     south, north = float(min(lat)) - PADDING_DEGREES, float(max(lat)) + PADDING_DEGREES
     stride = max(1, math.ceil(max(east - west, north - south) / (15 / 3600) / TERRAIN_SAMPLES))

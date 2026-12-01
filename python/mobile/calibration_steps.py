@@ -108,10 +108,10 @@ def describe(step):
         else:
             what = (f"{step['type']} pass filter, periods {'longer' if step['type'] == 'low' else 'shorter'} than "
                     f"{amount(step['long'] if step['type'] == 'low' else step['short'], step['unit'])}")
-        if step.get("edges", "keep") == "cut":
+        if step["edges"] == "cut":
             what = f"{what}; ends cut where the filter's start-up error exceeds {_percent(edge_error_of(step))} of a cycle it keeps"
-        if step.get("missing", "interpolate") == "interpolate":
-            return f"{what}; gaps of up to {amount(int(step.get('max_gap') or 0), 'values')} interpolated for the filter only (left missing)"
+        if step["missing"] == "interpolate":
+            return f"{what}; gaps of up to {amount(int(step['max_gap'] or 0), 'values')} interpolated for the filter only (left missing)"
         return f"{what}; each stretch without gaps filtered separately"
     return f"{step['how']} with {step['other']}"
 
@@ -455,7 +455,7 @@ def _percent(share):
 def edge_error_of(step):
     """The largest start-up error a filter step keeps at the ends, as a share of the amplitude of a cycle it keeps."""
     try:
-        share = float(step.get("edge_error", EDGE_ERROR))
+        share = float(step["edge_error"])
     except (TypeError, ValueError):
         raise DataError("the error kept at the ends is not a number") from None
     if not 0 < share < 1:
@@ -466,7 +466,7 @@ def edge_error_of(step):
 def kept_band(kind, periods):
     """(shortest, longest) period, in values, of the cycles the filter keeps at KEPT_GAIN of their amplitude or more
     (forward and backward, the gain squared); the longest is None for a low pass."""
-    sos = _design(kind, periods)
+    sos = filter_design(kind, periods)
     frequencies = np.geomspace(1e-4, 0.5, 4000)  # Cycles per value, up to the Nyquist frequency
     gain = np.abs(signal.sosfreqz(sos, worN=2 * np.pi * frequencies)[1]) ** 2
     kept = frequencies[gain >= KEPT_GAIN]
@@ -493,7 +493,7 @@ def edge_error(kind, periods, n):
     each at EDGE_PHASES phases, of the difference between the filtered cycle and the cycle as the filter keeps it far
     from the ends (times its gain there), as a share of the cycle's amplitude. kind and periods (in values) as in
     frequency_filter."""
-    sos = _design(kind, periods)
+    sos = filter_design(kind, periods)
     t = np.arange(n)
     worst = np.zeros(n)
     for period in test_cycles(kind, periods):
@@ -514,7 +514,7 @@ def edge_reach(kind, periods, n, share):
     return (int(start.max()) + 1 if len(start) else 0, int(end.max()) + 1 if len(end) else 0)
 
 
-def _design(kind, periods):
+def filter_design(kind, periods):
     bounds = 2.0 / periods[0] if kind in ("low", "high") else [2.0 / periods[1], 2.0 / periods[0]]
     return signal.butter(FILTER_ORDER, bounds, btype={"low": "lowpass", "high": "highpass", "band": "bandpass"}[kind], output="sos")
 
@@ -536,19 +536,19 @@ def frequency_filter(observations, step, _others):
         raise DataError("choose low, high or band pass")
     if any(period <= 2.0 for period in periods):
         raise DataError(f"a period must be longer than two values ({amount(2 * sample / unit, step['unit'])})")
-    cut = step.get("edges", "keep") == "cut"  # Steps saved before the cut have none: kept as they were
-    if step.get("edges", "keep") not in EDGES:
+    if step.get("edges") not in EDGES:
         raise DataError("choose whether the ends are cut or kept")
+    cut = step["edges"] == "cut"
     share = edge_error_of(step)
-    sos = _design(kind, periods)
+    sos = filter_design(kind, periods)
     # The shortest stretch the filter runs on: longer than the longest period, and than what sosfiltfilt pads with
     shortest = max(int(np.ceil(max(periods))) + 1, 3 * (2 * len(sos) + 1) + 1)
     missing = np.isnan(series)
     working = series.copy()
     filled = []
-    method = step.get("missing", "interpolate")
+    method = step["missing"]
     if method == "interpolate":
-        most = int(step.get("max_gap") or 0)
+        most = int(step["max_gap"] or 0)
         for first, last in _runs(missing):
             if 0 < first and last < len(series) and last - first <= most:  # Interior gaps only, between two values
                 working[first:last] = np.interp(np.arange(first, last), [first - 1, last], [series[first - 1], series[last]])

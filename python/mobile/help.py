@@ -34,6 +34,9 @@ IN A TERMINAL
       --trial-minutes 20        How long a trial takes, until 10 have
       --mobile /path/to/MoBILE  The clone (default: the calibration's, else
                                 $MOBILE)
+      --trials 500              First raise the trials it runs to this
+                                number, e.g. to continue a finished one (not
+                                below those completed)
                              Exit 0 when done; 3 when stopped before the
                              deadline or by SIGTERM/Ctrl+C (run it again to go
                              on); 1 on failures or errors. In a job script,
