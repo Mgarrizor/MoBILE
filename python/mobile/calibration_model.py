@@ -2,7 +2,9 @@
 in the same form as the observations (calibration_data.Observations), so that the same processing steps apply to both."""
 
 import json
+import threading
 import warnings
+from collections import OrderedDict
 from dataclasses import replace
 from pathlib import Path
 
@@ -19,6 +21,8 @@ from .results import list_runs, load_run, read_run
 SPACES = {"people": "Mean over the simulated cells, weighted by their people", "mean": "Mean over the simulated cells",
           "sum": "Sum over the simulated cells"}
 SEED_MEAN = "mean"  # The seed choice of a seed band for all its seeds: their mean, or their median and range after the steps
+READ_KEPT = 128  # Outputs of runs kept as read (_read_once): a calibration's trial reads its seeds for each objective and part
+_READ, _READ_LOCK = OrderedDict(), threading.Lock()
 
 
 def run_choices(runs_dir):
@@ -64,7 +68,7 @@ def default_aggregation(name, info):
     return "sum" if per_day else "mean"
 
 
-def _people(run_dir, manifest, shape):
+def _people(manifest, shape):
     """People in each cell of a run's grid (lat, lon), from its population file and region, as the model counts them."""
     pop_file = manifest["inputs"]["pop_file"]
     with netCDF4.Dataset(pop_file) as data:
@@ -81,22 +85,71 @@ def _people(run_dir, manifest, shape):
     return people
 
 
+def _read_once(files, key, read):
+    """(days, values) as read() gives them, read once for the files as they are now (a run made again in the same folder
+    is read again) and the key: a calibration's trial reads the outputs of its seeds for each of its objectives and parts
+    of the period. The values are a copy each time, never shared."""
+    try:
+        identity = tuple((str(Path(path).resolve()), stat.st_ino, stat.st_size, stat.st_mtime_ns)
+                         for path, stat in ((path, Path(path).stat()) for path in files))
+    except OSError:
+        return read()  # Raises as reading does
+    with _READ_LOCK:
+        kept = _READ.get((identity, key))
+        if kept is not None:
+            _READ.move_to_end((identity, key))
+    if kept is None:
+        kept = read()
+        with _READ_LOCK:
+            _READ[(identity, key)] = kept
+            while len(_READ) > READ_KEPT:
+                _READ.popitem(last=False)
+    days, values = kept
+    return days, values.copy()
+
+
+def _dates(time):
+    """The days of a netCDF time variable."""
+    days = netCDF4.num2date(time[:], time.units, getattr(time, "calendar", "standard"), only_use_cftime_datetimes=False,
+                            only_use_python_datetimes=True)
+    return pd.DatetimeIndex(np.ma.getdata(days)).normalize()
+
+
 def _series(run_dir, name, info, space):
     """(days, values) of an output of one run, reduced over its simulated cells."""
     run_dir = Path(run_dir)
+    return _read_once((run_dir / "output" / "output.nc", run_dir / "run.json"), ("series", name, info["group"], space),
+                      lambda: _read_series(run_dir, name, info, space))
+
+
+def _cells(run_dir, name, info):
+    """(days, values (days x simulated cells)) of an output of one run, cell by cell."""
+    run_dir = Path(run_dir)
+    return _read_once((run_dir / "output" / "output.nc",), ("cells", name, info["group"]), lambda: _read_cells(run_dir, name, info))
+
+
+def _read_cells(run_dir, name, info):
+    with netCDF4.Dataset(run_dir / "output" / "output.nc") as data:
+        variable = data[f"{info['group']}/{name}" if info["group"] else name]
+        values = np.ma.filled(variable[:].astype("f8"), np.nan)  # (time, lat, lon)
+        days = _dates(data["time"])
+    simulated = np.isfinite(values).any(axis=0)
+    if not simulated.any():
+        raise DataError(f"{name} has no value in any cell")
+    return days, values[:, simulated]
+
+
+def _read_series(run_dir, name, info, space):
     manifest = json.loads((run_dir / "run.json").read_text())
     with netCDF4.Dataset(run_dir / "output" / "output.nc") as data:
         variable = data[f"{info['group']}/{name}" if info["group"] else name]
         values = np.ma.filled(variable[:].astype("f8"), np.nan)  # (time, lat, lon)
-        time = data["time"]
-        days = netCDF4.num2date(time[:], time.units, getattr(time, "calendar", "standard"), only_use_cftime_datetimes=False,
-                                only_use_python_datetimes=True)
-    days = pd.to_datetime([day.isoformat() for day in days]).normalize()
+        days = _dates(data["time"])
     simulated = np.isfinite(values).any(axis=0)
     if not simulated.any():
         raise DataError(f"{name} has no value in any cell")
     if space == "people":
-        weights = np.where(simulated, _people(run_dir, manifest, simulated.shape), 0.0)
+        weights = np.where(simulated, _people(manifest, simulated.shape), 0.0)
         if weights.sum() <= 0:
             raise DataError("the simulated cells have no people")
         reduced = np.nansum(values * weights, axis=(1, 2)) / weights.sum()
@@ -127,22 +180,25 @@ def _counts(run_dir, name, variables):
     the simulated cells of the value times the people the cell stands for that day (its agents x its humans per agent,
     which a growing population changes)."""
     run_dir = Path(run_dir)
+    groups = tuple((variables.get(key) or {}).get("group") for key in (name, *PEOPLE_OUTPUTS))
+    return _read_once((run_dir / "output" / "output.nc",), ("counts", name, groups), lambda: _read_counts(run_dir, name, variables))
+
+
+def _read_counts(run_dir, name, variables):
     with netCDF4.Dataset(run_dir / "output" / "output.nc") as data:
         def field(key):
             info = variables[key]
             return np.ma.filled(data[f"{info['group']}/{key}" if info["group"] else key][:].astype("f8"), np.nan)
         values, agents, ratio = field(name), field("Nagent"), field("HA")
-        time = data["time"]
-        days = netCDF4.num2date(time[:], time.units, getattr(time, "calendar", "standard"), only_use_cftime_datetimes=False,
-                                only_use_python_datetimes=True)
+        days = _dates(data["time"])
     if not values.shape == agents.shape == ratio.shape:
         raise DataError(f"{name}, the agents and the humans per agent of the run are not on the same days and cells")
     people = np.nan_to_num(agents) * np.nan_to_num(ratio)
     counts = np.nansum(np.where(np.isfinite(values), values, 0.0) * people, axis=(1, 2))
-    return pd.to_datetime([day.isoformat() for day in days]).normalize(), counts
+    return days, counts
 
 
-def model_count_members(folder, name, seed=None, aggregation=None):
+def model_count_members(folder, name):
     """The output of each run taken (as model_members), per person, made cases of the model's own population each day
     (_counts): what the observational model draws reported cases around. Needs the outputs Agents per cell (Nagent) and
     Humans per agent (HA)."""
@@ -154,9 +210,9 @@ def model_count_members(folder, name, seed=None, aggregation=None):
         raise DataError("the observational model needs the outputs Agents per cell (Nagent) and Humans per agent (HA), "
                         f"for the model's own population: {', '.join(missing)} missing")
     info = {**variables[name], "units": "cases"}
-    chosen = chosen_seeds(folder, seed)
+    chosen = chosen_seeds(folder)
     runs = [(Path(folder), "single run")] if chosen is None else [(Path(folder) / f"seed_{s}", f"seed {s}") for s in chosen]
-    return [_as_observations(*_counts(run_dir, name, variables), folder, name, info, "sum", which, aggregation or "sum")
+    return [_as_observations(*_counts(run_dir, name, variables), folder, name, info, "sum", which, "sum")
             for run_dir, which in runs]
 
 
@@ -180,12 +236,6 @@ def chosen_seeds(folder, seed=None):
     if not seeds:
         return None
     return seeds if seed in (None, SEED_MEAN) else [int(seed)]
-
-
-def model_series(folder, name, space="people", seed=None, aggregation=None):
-    """An output of a finished run, or of a seed band (seed=None or SEED_MEAN for the mean over its seeds, else one
-    seed), reduced over the simulated cells into dated daily values, in the form of the observations."""
-    return members_mean(model_members(folder, name, space, seed, aggregation), chosen_seeds(folder, seed))
 
 
 def members_mean(members, seeds):
@@ -221,21 +271,40 @@ def seed_spread(members, steps, others=None, first_note=None):
 
 
 # Possible drivers of incidence, read from the same run: {name: (label, default statistic)}
-DRIVERS = {"rain": ("Rainfall", "sum"), "t2m": ("Temperature", "mean"), "vectors": ("Vector densities", "mean")}
+DRIVERS = {"rain": ("Rainfall", "sum"), "t2m": ("Temperature", "mean"), "vectors": ("Vector densities", "mean"),
+           "ponds": ("Pond fraction", "mean")}
 # The outputs each driver draws, with their labels: vector density on the left axis, infective vectors on a twin right one
 DRIVER_VARIABLES = {"rain": {"rain": "Rainfall"}, "t2m": {"t2m": "Temperature"},
-                    "vectors": {"V": "Vector density", "Vinf": "Infective vector density"}}
-DRIVER_OUTPUTS = {"vectors": "tick Vector density and Infective vector density in the Outputs card, and run again"}
+                    "vectors": {"V": "Vector density", "Vinf": "Infective vector density"}, "ponds": {"wpond": "Pond fraction"}}
+DRIVER_OUTPUTS = {"vectors": "tick Vector density and Infective vector density in the Outputs card, and run again",
+                  "ponds": "tick Pond fraction in the Outputs card, and run again"}
+CELL_LEVELS = (5, 50, 95)  # Percentiles of a driver across the simulated cells: a band around the median
+CELL_BAND = ("cells_p5", "cells_p95")  # Their extra columns in the series of a driver (driver_series)
+# The tooltip of the drivers, of {run}: what they are and how the cells are drawn
+DRIVERS_TIP = ("Rainfall and temperature as {run} read them, and the vector densities and the pond fraction it gave, each processed "
+               "on its own, cell by cell, and drawn below within the periods the model and the data share: the median over the "
+               "simulated cells, with 5 to 95 % of the cells as a band (none for a single cell). The infective vector density, much "
+               "lower, has its own scale at the right. All the panels zoom together.")
 DRIVER_PERIODS = {"as_is": "As they are (days)", "week": "Week", "month": "Month", "season": "Season", "year": "Year"}
 
 
 def driver_series(folder, name, period="month", how=None, by_month=False, first=None, last=None, seed=None):
-    """A driver (rainfall, temperature) of a run, as the model read it (the mean over the simulated cells), processed on
-    its own: within first and last (dates), into periods by a statistic, and optionally a climatology by month."""
+    """A driver (rainfall, temperature, vectors) of a run, as the model read it, processed on its own, cell by cell:
+    within first and last (dates), into periods by a statistic, and optionally a climatology by month; then the median
+    over the simulated cells, with their 5th and 95th percentiles in the extra columns CELL_BAND (none for a single
+    cell), as the climate notebooks show the cells. Each cell is first the mean over the seeds taken of a seed band."""
     from .calibration_steps import apply_steps  # Not at the top: calibration_steps imports calibration_data only
 
     how = how or DRIVERS.get(name, (None, "mean"))[1]
-    raw = model_series(folder, name, "mean", seed, aggregation="sum" if how == "sum" else "mean")
+    variables = run_variables(folder)
+    if name not in variables or variables[name]["static"]:
+        raise DataError(f"the run has no daily output {name!r}")
+    info = variables[name]
+    chosen = chosen_seeds(folder, seed)
+    runs = [Path(folder)] if chosen is None else [Path(folder) / f"seed_{s}" for s in chosen]
+    read = [_cells(run_dir, name, info) for run_dir in runs]
+    days, cells = read[0][0], np.mean([values for _, values in read], axis=0)  # Each cell's mean over the seeds taken
+    which = "single run" if chosen is None else f"seed{'s' * (len(chosen) > 1)} {', '.join(map(str, chosen))}"
     steps = []
     if first is not None or last is not None:
         steps.append({"kind": "select", "what": "window", "first": first, "last": last, "items": []})
@@ -243,7 +312,21 @@ def driver_series(folder, name, period="month", how=None, by_month=False, first=
         steps.append({"kind": "aggregate", "period": period, "how": how, "complete": True, "days": 1})
     if by_month:
         steps.append({"kind": "climatology", "by": "month"})
-    result = apply_steps(raw, steps)
+    aggregation = "sum" if how == "sum" else "mean"
+    processed = [apply_steps(_as_observations(days, cells[:, k], folder, name, info, "mean", which, aggregation), steps)
+                 for k in range(cells.shape[1])]
+    result = processed[0]
+    across = "the one simulated cell"
+    if len(processed) > 1:
+        stack = np.array([cell.values for cell in processed])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)  # A period no cell has a value for stays empty
+            low, middle, high = np.nanpercentile(stack, CELL_LEVELS, axis=0)
+        result = replace(result, values=middle, extra={**result.extra, CELL_BAND[0]: low, CELL_BAND[1]: high})
+        across = (f"median over the {len(processed)} simulated cells, each processed by the steps, with their "
+                  f"{CELL_LEVELS[0]}th to {CELL_LEVELS[2]}th percentiles (5–95 % of cells)")
+    result = replace(result, notes=(f"model: {info['long_name']} ({name}) of {Path(folder).name}, {which}, cell by cell",
+                                    *result.notes[1:], across))
     if how == "sum" and period != "as_is" and result.units.replace(" ", "").endswith("/day"):
         # A sum of an amount per day over a period is an amount per period, e.g. mm/day summed by month: mm per month
         result = replace(result, units=f"{result.units.replace(' ', '')[:-len('/day')]} per {period}")
@@ -292,8 +375,7 @@ def validation_parts(validation):
     return ["validation"] if len(windows) == 1 else [f"validation_{k}" for k in range(1, len(windows) + 1)]
 
 
-def process_observed(members, counts, model_steps, data, data_steps, observation, others=None, model_note=None, validation=None,
-                     part=None):
+def process_observed(members, counts, model_steps, data, data_steps, observation, validation=None, part=None):
     """(model, data, span, draws) with the observational model (observation.py). members: the runs' output per person
     (as model_members gives it), counts: the same as cases of the model's own population (model_count_members). The
     model's cases for each month (the counts through the model's steps up to the first that is not a preparing one,
@@ -306,12 +388,12 @@ def process_observed(members, counts, model_steps, data, data_steps, observation
     as process_both gives it."""
     from .calibration_data import select_window
     from .calibration_steps import PREPARING, apply_steps
-    from .observation import DRAWS, draw, median_of, process_draws
+    from .observation import draw, median_of, process_draws
 
     # Only the data and the span are taken here: the model's side of process_both (its runs per person, with no population
     # of their own) is not used, so a log offset in cases is taken per value there
     plain = [{**step, "offset_unit": "value"} if step.get("offset_unit") else step for step in model_steps]
-    _, data_out, span = process_both(members, plain, data, data_steps, others, model_note, validation, part)
+    _, data_out, span = process_both(members, plain, data, data_steps, validation=validation, part=part)
     first = next((i for i, step in enumerate(model_steps) if step.get("kind") not in PREPARING), len(model_steps))
     prepare, rest = model_steps[:first], model_steps[first:]
     if span is not None:
@@ -321,19 +403,19 @@ def process_observed(members, counts, model_steps, data, data_steps, observation
     if any(not other.index.equals(monthly[0].index) for other in monthly[1:]):
         raise DataError("the runs do not give the same periods after the steps")
     mean = np.nanmean(np.array([np.asarray(m.values, dtype="f8") for m in monthly]), axis=0)  # Cases of the model, a month
-    population = _population(monthly[0], data)
+    population = matched_population(monthly[0], data)
     # Per person, with the population of each month for the steps that need it (a log's offset in cases)
     base = replace(monthly[0], values=mean / population, units="cases per person", extra={**monthly[0].extra, "N": population})
     # Each run (seed) gets its share of the draws around its own cases, and the draws are pooled: the band then holds the
     # model's own randomness as well as the reporting. A run that died out has its draws too (none reported after it)
-    total, runs = int(observation.get("draws", DRAWS)), len(monthly)
+    total, runs = int(observation["draws"]), len(monthly)
     if total < runs:
         raise DataError(f"the observational model needs at least one draw per run: {total} draws for {runs} runs")
     generator = np.random.default_rng(observation.get("seed"))  # One stream for all the runs: their draws independent
     drawn = np.vstack([draw(member.values, observation["rho"], observation["k"], total // runs + (i < total % runs), generator)
                        for i, member in enumerate(monthly)])
     matrix = drawn / population  # Per person, as the data
-    processed, shape = process_draws(base, matrix, rest, validation, part, others)
+    processed, shape = process_draws(base, matrix, rest, validation, part)
     return median_of(processed, shape), data_out, span, processed
 
 
@@ -347,7 +429,7 @@ def _period_words(series):
     return f"periods of about {days:.0f} days", days
 
 
-def _population(model, data):
+def matched_population(model, data):
     """The observations' population N for each value of the model's series (dated, as the model's), matched to the
     observations' value of the same period (the nearest start, within half a period). Errors say what is wrong in
     general terms: no N, periods that differ (the model's series not yet in the observations' periods), or N missing."""
@@ -382,7 +464,7 @@ def _population(model, data):
     return found
 
 
-def _split_at_filter(steps):
+def split_at_filter(steps):
     """(steps up to and including the last time filter, the steps after it), or None without a filter."""
     last = max((i for i, step in enumerate(steps) if step.get("kind") == "filter"), default=None)
     return None if last is None else (steps[:last + 1], steps[last + 1:])
@@ -427,7 +509,7 @@ def process_both(members, model_steps, data, data_steps, others=None, model_note
 
         def cut(series):
             return select_window(series, *window)
-    model_split, data_split = _split_at_filter(model_steps), _split_at_filter(data_steps)
+    model_split, data_split = split_at_filter(model_steps), split_at_filter(data_steps)
     if model_split is None:
         members, after = [cut(member) for member in members], model_steps
     else:

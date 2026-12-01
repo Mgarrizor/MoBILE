@@ -160,11 +160,11 @@ def colour_values(values, limits, log=False):
     return z, zmin, zmax, ticks
 
 
-def sig(value, digits=4):
-    return float(f"{value:.{digits}g}")
+def sig(value):
+    return float(f"{value:.4g}")
 
 
-def _base_layout(**layout):
+def base_layout(**layout):
     return go.Layout(
         paper_bgcolor="white",
         plot_bgcolor=NO_DATA,
@@ -282,7 +282,7 @@ def grid_figure(grid, basemap=None, terrain=None, shapes=None):
     z = np.where(grid["mask"], 1.0, np.nan)
     figure = go.Figure(
         go.Heatmap(**_cells(grid["lat"], grid["lon"], grid.get("steps")), z=z, colorscale=[[0, SEQUENTIAL[1]], [1, SEQUENTIAL[1]]], showscale=False, hoverinfo="skip"),
-        layout=_base_layout(title="Simulated cells (red) on the fixed grid. Press Run to see results."),
+        layout=base_layout(title="Simulated cells (red) on the fixed grid. Press Run to see results."),
     )
     _add_basemap(figure, basemap, terrain)
     _add_graticule(figure, grid["lat"], grid["lon"], shapes)
@@ -325,7 +325,7 @@ def map_figure(data, grid, description, day, limits, cells=(), basemap=None, ter
             },
             hovertemplate="%{y:.2f}°N, %{x:.2f}°E<br>%{customdata:.4g} " + units_label(units) + "<extra></extra>",
         ),
-        layout=_base_layout(
+        layout=base_layout(
             title=label
             + ("" if basemap else ". Grey: not simulated" if grid is not None else ". Grey: no data")
             + (". Terrain on: its shading darkens or lightens the colours" if terrain else "")
@@ -373,7 +373,7 @@ def _time_series_layout(figure, units, from_zero=True):
 def cell_figure(data, description, cells, day, seed=None, from_zero=True):
     """Daily series of the selected cells for one seed, with the day shown on the map marked."""
     label, units = description
-    figure = go.Figure(layout=_base_layout(title=label + (f", seed {seed}" if seed is not None else "")))
+    figure = go.Figure(layout=base_layout(title=label + (f", seed {seed}" if seed is not None else "")))
     _time_series_layout(figure, units, from_zero)
     for cell in cells:
         series = _cell_series(data, cell)
@@ -394,7 +394,7 @@ def envelope_figure(fields, seeds, description, cells):
     label, units = description
     time = fields[0]["time"].values
     template = "%{y:.4g} " + units_label(units)
-    figure = go.Figure(layout=_base_layout(title=f"{label}: median and range across {len(seeds)} seeds"))
+    figure = go.Figure(layout=base_layout(title=f"{label}: median and range across {len(seeds)} seeds"))
     _time_series_layout(figure, units)
     for cell in cells:
         series = [_cell_series(data, cell) for data in fields]
@@ -450,7 +450,7 @@ def age_heterogeneity_figure(summary, name):
                 name=SEX_NAMES[sex], legendgroup=sex, showlegend=i == 0,
                 hovertemplate=f"{SEX_NAMES[sex]}, {age_group_label(groups, i)}: share %{{x:.3f}}, %{{y}} cells<extra></extra>",
             ), row=row, col=col)
-    figure.update_layout(_base_layout(title=f"Spatial heterogeneity: {name}"), plot_bgcolor="white", bargap=0,
+    figure.update_layout(base_layout(title=f"Spatial heterogeneity: {name}"), plot_bgcolor="white", bargap=0,
                          margin={"l": 70, "r": 30, "t": 70, "b": 50},
                          legend={"orientation": "h", "x": 1, "xanchor": "right", "y": 1.04, "yanchor": "bottom"})
     figure.update_xaxes(range=list(edges[[0, -1]]), gridcolor=GRID)
@@ -465,7 +465,7 @@ def age_sex_figure(summary, name):
     """The mean share of each age group in the people of a cell, female and male: the two are averaged for the model."""
     groups = summary["age_groups"]
     ends = summary["group_ends"]
-    figure = go.Figure(layout=_base_layout(title=f"Sex structure (not used by the model yet): {name}"))
+    figure = go.Figure(layout=base_layout(title=f"Sex structure (not used by the model yet): {name}"))
     for sex in ("f", "m"):
         shares = summary["mean_share"][sex][:-1]  # 80 and over is left out, as for the model
         figure.add_trace(go.Scatter(
@@ -478,7 +478,7 @@ def age_sex_figure(summary, name):
 
 def age_cumulative_figure(summary, name):
     """The cumulative weights by year of age that the model reads, interpolated through those of WorldPop's age groups."""
-    figure = go.Figure(layout=_base_layout(title=f"Cumulative weights: {name}"))
+    figure = go.Figure(layout=base_layout(title=f"Cumulative weights: {name}"))
     figure.add_trace(go.Scatter(
         x=summary["ages"], y=summary["weights"], mode="lines+markers", line={"color": AGE_CUMULATIVE, "width": 2},
         marker={"size": 4}, name="Interpolated (PCHIP), read by the model",
@@ -500,7 +500,7 @@ def age_fit_figure(summary, name):
     ages = np.asarray(summary["ages"], dtype="float64")
     fit = summary["fit"]
     gamma, amplitude = fit["gamma"], fit["amplitude"]
-    figure = go.Figure(layout=_base_layout(title=f"Age structure and fitted mortality: {name}"))
+    figure = go.Figure(layout=base_layout(title=f"Age structure and fitted mortality: {name}"))
     figure.add_trace(go.Scatter(
         x=ages, y=summary["density"], mode="lines+markers", line={"color": AGE_FRACTION, "width": 2}, marker={"size": 5},
         name="Weight by year of age (WorldPop, interpolated)", hovertemplate="Age %{x}: %{y:.4f}<extra></extra>",
@@ -539,15 +539,13 @@ def _band(x, lower, upper, colour, label, what, factor=1.0):
                        hoverinfo="skip", name=f"{label}: {what}", legendgroup=label)]
 
 
-def _spread(observations, rows=None):
+def _spread(observations):
     """(lower, upper, what) of the uncertainty of observations, for a band: the range of a seed band (lowest to highest
-    seed), else ±1 standard deviation; None if they have none. rows picks some of the values."""
-    pick = (lambda values: values) if rows is None else (lambda values: values[rows])
+    seed), else ±1 standard deviation; None if they have none."""
     if "lowest" in observations.extra and "highest" in observations.extra:
-        return pick(observations.extra["lowest"]), pick(observations.extra["highest"]), "range across seeds"
+        return observations.extra["lowest"], observations.extra["highest"], "range across seeds"
     if observations.sd is not None:
-        values, sd = pick(observations.values), pick(observations.sd)
-        return values - sd, values + sd, "±1 standard deviation"
+        return observations.values - observations.sd, observations.values + observations.sd, "±1 standard deviation"
     return None
 
 
@@ -631,7 +629,7 @@ def observations_figure(observations, name, compare=None, compare_label=""):
     values in different units never share an axis."""
     title = f"{observations.name}: {name}"
     if compare is None:
-        figure = go.Figure(_observations_traces(observations, OBSERVED, observations.name), layout=_base_layout(title=title))
+        figure = go.Figure(_observations_traces(observations, OBSERVED, observations.name), layout=base_layout(title=title))
         figure = _plain_axes(figure, X_TITLES[observations.shape], observations.units)
         figure.update_layout(showlegend=False, height=ONE_PANEL, meta={"view": "observations"})
         if observations.shape != "dated":
@@ -639,7 +637,7 @@ def observations_figure(observations, name, compare=None, compare_label=""):
         return mark_cut(figure, observations)
     if compare.shape == observations.shape and compare.units == observations.units:
         figure = go.Figure([*_observations_traces(compare, COMPARED, compare_label, faint=True),
-                            *_observations_traces(observations, OBSERVED, "After all steps")], layout=_base_layout(title=title))
+                            *_observations_traces(observations, OBSERVED, "After all steps")], layout=base_layout(title=title))
         figure = _plain_axes(figure, X_TITLES[observations.shape], observations.units)
         # The legend below the axis title: above the plot it would cover the title
         figure.update_layout(showlegend=True, height=ONE_PANEL + 40, barmode="group", meta={"view": "observations"},
@@ -655,7 +653,7 @@ def observations_figure(observations, name, compare=None, compare_label=""):
         figure.add_trace(trace, row=1, col=1)
     for trace in _observations_traces(compare, COMPARED, compare_label):
         figure.add_trace(trace, row=2, col=1)
-    figure.update_layout(_base_layout(title=title), plot_bgcolor="white", showlegend=False, height=TWO_PANELS,
+    figure.update_layout(base_layout(title=title), plot_bgcolor="white", showlegend=False, height=TWO_PANELS,
                          margin={"l": 70, "r": 30, "t": 70, "b": 50}, meta={"view": "observations"})
     for row, data in ((1, observations), (2, compare)):
         figure.update_yaxes(title_text=data.units, gridcolor=GRID, tickfont={"size": AXIS_FONT}, row=row, col=1)
@@ -670,8 +668,9 @@ def observations_figure(observations, name, compare=None, compare_label=""):
 MODELLED = "#e34948"  # The second categorical colour: the model, beside the observations in the first
 
 
-# Teal for rainfall, ochre for temperature, violet for the vector density and magenta for the infective ones (twin axis)
-DRIVER_COLOURS = {"rain": "#0f9aa8", "t2m": "#d99a0b", "vectors": ("#6d5bd0", "#be185d")}
+# Teal for rainfall, ochre for temperature, violet for the vector density and magenta for the infective ones (twin axis),
+# navy for the ponds
+DRIVER_COLOURS = {"rain": "#0f9aa8", "t2m": "#d99a0b", "vectors": ("#6d5bd0", "#be185d"), "ponds": "#1e3a5f"}
 
 
 def _panel(observations):
@@ -679,16 +678,34 @@ def _panel(observations):
     return observations if isinstance(observations, list) else [(None, observations)]
 
 
-def _driver_trace(observations, colour, label):
+def _driver_traces(observations, colour, label):
+    """The traces of a driver: bars for an amount (a sum, e.g. rain) and a line otherwise; with the spread of the
+    cells (calibration_model.CELL_BAND, 5-95 % of cells) as whiskers on the bars or a band around the line, when the
+    cells differ."""
+    from .calibration_model import CELL_BAND
+
     if observations.shape == "dated":
         start = pd.to_datetime(observations.index["start"]).to_numpy()
         end = pd.to_datetime(observations.index["end"]).to_numpy()
         x = start + (end - start) / 2
     else:
         x = [observations.label(i) for i in range(len(observations))]
-    kind = go.Bar if observations.aggregation == "sum" else go.Scatter
-    style = {"marker": {"color": colour}} if kind is go.Bar else {"mode": "lines+markers", "line": {"color": colour, "width": 1.5}, "marker": {"size": 3}}
-    return kind(x=x, y=observations.values, name=label, hovertemplate=f"{label}: %{{y:.4g}} {observations.units}<extra></extra>", **style)
+    values = np.asarray(observations.values, dtype="f8")
+    low, high = (np.asarray(observations.extra[key], dtype="f8") if key in observations.extra else None for key in CELL_BAND)
+    spread = low is not None and high is not None and not np.allclose(low, high, equal_nan=True)
+    what = "median of cells" if spread else None
+    hover = f"{label}{f' ({what})' if what else ''}: %{{y:.4g}} {observations.units}"
+    if spread:
+        hover += "<br>5–95 % of cells: %{customdata[0]:.4g} to %{customdata[1]:.4g}"
+    custom = np.stack([low, high], axis=1) if spread else None
+    if observations.aggregation == "sum":
+        whiskers = {"error_y": {"type": "data", "symmetric": False, "array": high - values, "arrayminus": values - low,
+                                "color": "#475569", "thickness": 1.2}} if spread else {}
+        return [go.Bar(x=x, y=values, name=f"{label}{'; whiskers: 5–95 % of cells' if spread else ''}", marker={"color": colour},
+                       customdata=custom, hovertemplate=hover + "<extra></extra>", **whiskers)]
+    line = go.Scatter(x=x, y=values, name=label, mode="lines+markers", line={"color": colour, "width": 1.5}, marker={"size": 3},
+                      customdata=custom, hovertemplate=hover + "<extra></extra>", legendgroup=label)
+    return [*_band(x, low, high, colour, label, "5–95 % of cells"), line] if spread else [line]
 
 
 CALIBRATION_WINDOW = "#2e9e6b"  # Green and purple: apart from the blue of the data and the red of the model
@@ -790,7 +807,7 @@ def comparison_figure(model, data, labels, model_values, data_values, scale=Fals
                          name=model_label + (f"; whiskers: {REPORTED_BAND}" if reported is not None else ""), **band)]
     title = "Model and data" if data.shape == "dated" else "Model and data, on the periods they share"
     if not drivers:
-        figure = go.Figure(traces, layout=_base_layout(title=title))
+        figure = go.Figure(traces, layout=base_layout(title=title))
         figure = _plain_axes(figure, X_TITLES[data.shape], data.units)
         figure.update_layout(showlegend=True, height=ONE_PANEL + 40, barmode="group", margin={"l": 70, "r": 30, "t": 44, "b": 90},
                              legend={"orientation": "h", "x": 0.5, "xanchor": "center", "y": -0.22, "yanchor": "top"})
@@ -821,9 +838,9 @@ def comparison_figure(model, data, labels, model_values, data_values, scale=Fals
         colours = colours_of(name)
         for k, (series_label, series) in enumerate(panel):
             # A second series, e.g. the infective vectors, much smaller than the first: on its own scale, at the right
-            figure.add_trace(_driver_trace(series, colours[k % len(colours)], series_label or label), row=row, col=1,
-                             secondary_y=True if k else (False if len(panel) > 1 else None))
-    figure.update_layout(_base_layout(), plot_bgcolor="white", barmode="group", height=ONE_PANEL + 40 + 200 * len(drivers),
+            for trace in _driver_traces(series, colours[k % len(colours)], series_label or label):
+                figure.add_trace(trace, row=row, col=1, secondary_y=True if k else (False if len(panel) > 1 else None))
+    figure.update_layout(base_layout(), plot_bgcolor="white", barmode="group", height=ONE_PANEL + 40 + 200 * len(drivers),
                          margin={"l": 70, "r": 30, "t": 50, "b": 90}, showlegend=True,
                          legend={"orientation": "h", "x": 0.5, "xanchor": "center", "y": -0.08, "yanchor": "top"})
     figure.update_yaxes(title_text=data.units, row=1, col=1)
@@ -847,7 +864,7 @@ def comparison_figure(model, data, labels, model_values, data_values, scale=Fals
 
 
 def message_figure(text):
-    figure = go.Figure(layout=_base_layout())
+    figure = go.Figure(layout=base_layout())
     figure.update_layout(
         plot_bgcolor="white",
         xaxis={"visible": False},
@@ -881,7 +898,7 @@ def indices_figure(result):
     names = [result["parameters"][j] for j in order]
     x = np.arange(len(names))
     s1, st = mean["S1"][order], mean["ST"][order]
-    figure = go.Figure(layout=_base_layout(title=f"Sobol indices of {result['description']}"))
+    figure = go.Figure(layout=base_layout(title=f"Sobol indices of {result['description']}"))
     figure.add_trace(go.Bar(
         x=x, y=s1, name="S1: alone", marker={"color": S1_COLOUR, "cornerradius": 4}, width=0.6,
         customdata=np.column_stack([s1, mean["S1_conf"][order]]),
@@ -932,7 +949,7 @@ def second_order_figure(result):
         text=text, texttemplate="%{text}", customdata=np.where(upper, conf, np.nan), xgap=2, ygap=2,
         colorbar={"title": {"text": "S2", "side": "right"}, "outlinewidth": 0, "thickness": 16},
         hovertemplate="%{y} with %{x}<br>S2 = %{z:.3f} ± %{customdata:.3f}<extra></extra>",
-    ), layout=_base_layout(title="S2: what each pair explains together, beyond each alone"))
+    ), layout=base_layout(title="S2: what each pair explains together, beyond each alone"))
     figure.update_layout(plot_bgcolor="white", xaxis={"side": "bottom", "showgrid": False}, yaxis={"autorange": "reversed", "showgrid": False})
     return figure
 
@@ -972,7 +989,7 @@ def climate_figure(result, name, key):
     short = title.split(":")[0]
     climate = result["climate"]
     figure = make_subplots(rows=1, cols=max(1, len(climate)), shared_yaxes=True, horizontal_spacing=0.06)
-    figure.update_layout(_base_layout(title=f"{title}, in each cell against its climate over the same days and its population"))
+    figure.update_layout(base_layout(title=f"{title}, in each cell against its climate over the same days and its population"))
     for column, (name_x, (label, units, x)) in enumerate(climate.items(), start=1):
         log = name_x == "pop"
         usable = np.isfinite(x) & np.isfinite(values) & ((x > 0) if log else True)
@@ -1010,7 +1027,7 @@ def monthly_figure(result, name, key):
     labels = [str(age) for age in result["ages"]] if by_age else [str(month)[:7] for month in result["months"]]
     spread = result["spread"][key][:, j]
     how = "age band by age band" if by_age else "month by month"
-    figure = go.Figure(layout=_base_layout(title=f"{key} of {name}, {how}: {result['description']}"))
+    figure = go.Figure(layout=base_layout(title=f"{key} of {name}, {how}: {result['description']}"))
     figure.add_trace(go.Box(
         x=labels, lowerfence=spread[:, 0], q1=spread[:, 1], median=spread[:, 2], q3=spread[:, 3], upperfence=spread[:, 4],
         name="Cells: 10th, 25th, 50th, 75th, 90th percentiles", fillcolor=AMBER_FILL, line={"color": AMBER, "width": 1.5},
@@ -1080,7 +1097,7 @@ def calibration_history_figure(rows, objectives, log=()):
                             type="log" if k in log else "linear", row=k + 1, col=1)
     figure.update_xaxes(gridcolor=GRID)
     figure.update_xaxes(title_text="Trial", row=len(objectives), col=1)
-    figure.update_layout(_base_layout(title="Calibration: the objectives, trial by trial"), plot_bgcolor="white",
+    figure.update_layout(base_layout(title="Calibration: the objectives, trial by trial"), plot_bgcolor="white",
                          height=ONE_PANEL + 220 * (len(objectives) - 1),
                          legend={"orientation": "h", "x": 0.5, "xanchor": "center", "y": -0.12, "yanchor": "top"})
     figure.update_annotations(font={"size": 12})
@@ -1118,7 +1135,7 @@ def regions_figure(cells, units, ticked, size=None, shapes=None):
     scale = [[position, colour] for k, colour in enumerate(colours) for position in (k / n, (k + 1) / n)]
     figure = go.Figure(go.Heatmap(x=lon, y=lat, z=z, zmin=-0.5, zmax=n - 0.5, colorscale=scale, showscale=False, xgap=1, ygap=1,
                                   customdata=text, hovertemplate="%{customdata}<extra></extra>"),
-                       layout=_base_layout(title=("Regions" if size else "Cells") + " to offset, in the order of the table "
+                       layout=base_layout(title=("Regions" if size else "Cells") + " to offset, in the order of the table "
                                            "(coolest first; grey: not calibrated)"))
     for k, unit in enumerate(units):
         if size:

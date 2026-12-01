@@ -28,7 +28,7 @@ from .grid import pop_coordinates
 from .parameters import to_model
 from .region import cut_inputs
 from .rundir import OUTPUT_NAME, new_run_id, period_steps
-from .results import _md5
+from .results import file_md5
 from .runner import BuildOnce, RunCancelled, Runner
 from .sensitivity import DISTRIBUTIONS, SampledParameter, run_count, sample
 
@@ -108,14 +108,8 @@ def create_study(config, parameters, n, second_order, seeds, name=None, sample_s
     return folder
 
 
-OLD_STUDY = ("This analysis was made by an earlier version of the GUI, with a parameter file (const) or an age file, which "
-             "are no longer used: its runs cannot be resumed. Start a new analysis.")
-
-
 def study_config(folder, record):
     """The configuration of the runs of an analysis, before the values of its samples and seeds."""
-    if "const" in record["run_inputs"] or "age_file" in record["run_inputs"] or "age_structure" not in record:
-        raise ConfigError(f"{folder}: {OLD_STUDY}")
     return Config(
         mobile=Path(record["mobile"]), runs_dir=Path(folder) / RUNS, run=dict(record["run"]), inputs=dict(record["run_inputs"]),
         params=dict(record["params"]), output=tuple(record["output"]) if record["output"] is not None else None,
@@ -211,7 +205,7 @@ def run_study(folder, state, parallel=1, threads=None):
     # build their own as before, and fail as it did. A resumed analysis has its model already.
     def record_model(binary):
         with state.lock:
-            write_study(folder, {**read_study(folder), "binary_md5": _md5(binary)})
+            write_study(folder, {**read_study(folder), "binary_md5": file_md5(binary)})
 
     once = BuildOnce(folder / BINARY, record_model)
 

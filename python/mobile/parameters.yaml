@@ -301,6 +301,18 @@ parameters:
       sporogonic cycle, so a higher threshold gives fewer infective mosquitoes in cool weather.
     source: utils/vectri/mo_constants.f90 (sporo in utils/vectri/mo_methods.f90)
     species: {10: 18.0, 11: 18.0}
+  rbeta_indoor:
+    group: Vector
+    section: Development
+    value: 0.2
+    min: 0.0
+    max: 1.0
+    curated: false
+    info: Weight of the indoor temperature in the temperature adult mosquitoes feel, which sets their gonotrophic and
+      sporogonic cycles and their survival. The indoor temperature is 10.33 + 0.58 T (after Lunde et al. 2013), so the
+      mix is warmer than outside below 24.6 °C and cooler above it. 0 is all outdoors, 1 all indoors; larger values ease
+      the limits of cool weather.
+    source: utils/vectri/mo_constants.f90 (meteo_point in utils/vectri/mo_methods.f90)
   rvecsurv:
     group: Vector
     section: Adult survival
@@ -394,10 +406,10 @@ parameters:
     group: Hydro
     section: Temporary ponds
     value: 1.0
-    min: 0.25
+    min: 0.5
     max: 2.0
     curated: true
-    info: Shape factor p of the pond geometry, divided by 2 (Asare et al. 2016; the source says p = 1, range 0.5 to 2, yet stores 1.0 here; the range covers both readings).
+    info: Shape factor p of the pond geometry, dw/dt = K w^(-p/2)... (Asare et al. 2016, p = 1, range 0.5 to 2 for temporary ponds, 3 to 5 for lakes). The source calls it p divided by 2, but uses it as p.
     source: utils/vectri/mo_constants.f90
   wpond_depthref:
     group: Hydro
@@ -424,7 +436,16 @@ parameters:
     min: 0.005
     max: 0.02
     curated: true
-    info: Reference pond water fraction (Asare et al. 2016, range 0.5 % to 2 %).
+    info: Reference pond water fraction (Asare et al. 2016, range 0.5 % to 2 %; 0.02 is 10 % of VECTRI's original largest pond fraction, 0.2).
+    source: utils/vectri/mo_constants.f90
+  wpond_evap:
+    group: Hydro
+    section: Temporary ponds
+    value: 5.0
+    min: 1.0
+    max: 9.0
+    curated: true
+    info: Evaporation from the temporary ponds, in mm/day, the same every day and in every cell; with rain on the ponds it sets how fast they dry between storms.
     source: utils/vectri/mo_constants.f90
   soilinfil_SA:
     group: Hydro
@@ -439,18 +460,20 @@ parameters:
     group: Hydro
     section: Permanent water
     value: 0.006
-    min: 0.003
-    max: 0.009
+    min: -5.0
+    max: 0.0
     curated: false
-    info: Fraction of permanent water (pools and ponding near streams, rivers and lakes) that the mosquito uses to breed.
+    info: Fraction of permanent water (pools and ponding near streams, rivers and lakes) that the mosquito uses to breed,
+      from 0.006 for An. gambiae to 0.7 for An. funestus. The slider is log10 of the value.
     source: utils/vectri/mo_constants.f90
+    display: log10
     species: {1: 0.7, 2: 0.02, 10: 0.1, 11: 0.1}
   wperm_default:
     group: Hydro
     section: Permanent water
     value: 1.0e-05
-    min: -6.0
-    max: -4.0
+    min: -5.0
+    max: 0.0
     curated: false
     info: Fraction of a cell covered by permanent water when no map of it is read, and its minimum otherwise. The slider is
       log10 of the value.

@@ -26,14 +26,15 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from .calibration_cli import RESUMABLE
-from .calibration_engine import (CLUSTER, DATABASE, SERIES, SNAPSHOT, STATUS, TRIALS, CalibrationError, _now, _write_atomic,
-                                 completed_trials, forget_storage, is_running, read_calibration, read_cluster, resolved,
-                                 setup_config, write_calibration)
+from .calibration_engine import (CLUSTER, DATABASE, SERIES, SNAPSHOT, STATUS, TRIALS, completed_trials, forget_storage,
+                                 is_running, now_iso, read_calibration, read_cluster, resolved, setup_config, write_atomic,
+                                 write_calibration)
 from .config import MAX_PATH_LENGTH, MAX_THREADS
 from .worldpop import cache_folder, summary_name
 
 SETTINGS_FILE = "cluster.json"  # In the settings folder: the cluster settings last used
 LOGS = "logs"
+LOG_LINES = 15  # Of the log of the last job, shown (last_log)
 JOB_SCRIPT = "job.sh"
 LOGIN = "log in to the cluster first (e.g. `step ssh login <your e-mail> --provisioner cineca-hpc` for CINECA), then try again"
 REMOTE_FIELDS = ("status", "completed", "failed", "failure", "binary_md5", "n_trials")  # Taken from the record there on refresh
@@ -49,11 +50,12 @@ class ClusterError(RuntimeError):
 
 @dataclass
 class ClusterSettings:
-    """Where and how a calibration runs on the cluster. The defaults are those of the CINECA LEONARDO DCGP partition."""
+    """Where and how a calibration runs on the cluster. The defaults are those of the CINECA LEONARDO DCGP partition; the
+    account and the folder there are the user's own."""
     host: str = "leonardo"
-    folder: str = "/leonardo_work/try26_garrido/calibration"
+    folder: str = ""  # e.g. /leonardo_work/<project>/calibration: the user's own
     mobile: str = ""  # The MoBILE clone there; empty: $MOBILE of the setup lines
-    account: str = "try26_garrido"
+    account: str = ""  # The user's project; empty: Slurm's default account
     partition: str = "dcgp_usr_prod"
     qos: str = "normal"
     time: str = "06:00:00"
@@ -126,11 +128,6 @@ def ssh(host, command, what, data=None, timeout=SSH_SECONDS):
     return result.stdout.decode(errors="replace")
 
 
-def check_login(host):
-    """Raises ClusterError, saying to log in, if ssh cannot get in without a password."""
-    ssh(host, "true", "the login")
-
-
 # ---------------------------------------------------------------- send
 
 def observation_files(folder):
@@ -171,7 +168,7 @@ def _plan(folder, record):
     if (folder / DATABASE).is_file():
         files[DATABASE] = folder / DATABASE
     there = {**record, "run_inputs": inputs, "objectives": moved["objectives"], "setup": {**record["setup"], "inputs": dict(inputs)},
-             **({"views": moved["views"]} if record.get("views") else {})}
+             "views": moved["views"]}
     return there, files
 
 
@@ -230,7 +227,7 @@ def send(folder, settings, cleared=False):
         ssh(settings.host, f'mkdir -p {remote(target)} && tar xf - -C {remote(target)}', "copying the calibration",
             data=archive, timeout=3600)
     _send_age_structure(folder, record, settings.host)
-    _write_cluster(folder, {"host": settings.host, "folder": target, "sent": _now(), "jobs": [], "refreshed": None})
+    _write_cluster(folder, {"host": settings.host, "folder": target, "sent": now_iso(), "jobs": [], "refreshed": None})
     return target
 
 
@@ -247,7 +244,7 @@ def _send_age_structure(folder, record, host):
 
 
 def _write_cluster(folder, cluster):
-    _write_atomic(Path(folder) / CLUSTER, json.dumps(cluster, indent=1) + "\n")
+    write_atomic(Path(folder) / CLUSTER, json.dumps(cluster, indent=1) + "\n")
 
 
 def _cluster(folder):
@@ -322,7 +319,7 @@ def submit(folder, settings, trials=None):
     for old in cluster["jobs"]:
         old["listed"] = old["id"] in listed
     after = next((old for old in reversed(ids) if old in listed), None)
-    cluster["jobs"].append({"id": job, "submitted": _now(), "state": "PENDING", "listed": True, "after": after})
+    cluster["jobs"].append({"id": job, "submitted": now_iso(), "state": "PENDING", "listed": True, "after": after})
     _write_cluster(folder, cluster)
     if trials is not None:
         write_calibration(folder, {**read_calibration(folder), "n_trials": int(trials)})
@@ -412,7 +409,7 @@ def refresh(folder, say=None):
     for job in cluster["jobs"]:
         if job["state"] in ("FAILED", "ENDED") and _stopped_resumable(folder / LOGS / f"{job['id']}.out"):
             job["state"] = STOPPED
-    cluster["refreshed"] = _now()
+    cluster["refreshed"] = now_iso()
     _write_cluster(folder, cluster)
     return cluster
 
@@ -454,13 +451,13 @@ def _take(folder, staging):
         shutil.copytree(kept, folder / TRIALS / kept.parent.name / SERIES, dirs_exist_ok=True)
 
 
-def last_log(folder, lines=15):
+def last_log(folder):
     """(job, the last lines of its log) of the last job whose log was copied back, or None."""
     cluster = read_cluster(folder) or {}
     for job in reversed(cluster.get("jobs", [])):
         path = Path(folder) / LOGS / f"{job['id']}.out"
         if path.is_file():
-            return job["id"], "\n".join(path.read_text(errors="replace").splitlines()[-lines:])
+            return job["id"], "\n".join(path.read_text(errors="replace").splitlines()[-LOG_LINES:])
     return None
 
 
@@ -901,8 +898,3 @@ def job_cost(settings):
     seconds = wall_seconds(settings.time)
     return None if seconds is None else settings.cpus * seconds / 3600
 
-
-__all__ = ["ClusterError", "ClusterSettings", "CalibrationError", "certificate", "check_login", "cluster_info", "info_rows",
-           "job_cost", "job_script", "last_log", "load_settings", "observation_files", "refresh", "remote_folder", "runs_at_once",
-           "save_settings", "send", "stop", "submit", "wall_seconds", "choices", "qos_limits", "partition_limits", "time_limit",
-           "wall_text"]
