@@ -107,7 +107,7 @@ class Observations:
 
 # ---------------------------------------------------------------- reading tables
 
-def read_table(path_or_text, nrows=None):
+def read_table(path_or_text):
     """A table from a CSV or text file (or its text), separator found by itself: comma, semicolon, tab or blanks.
     Tables written by R, with row names and one header less than the columns, are read with the row names as index."""
     text = Path(path_or_text).read_text() if not isinstance(path_or_text, str) or "\n" not in path_or_text else path_or_text
@@ -119,10 +119,10 @@ def read_table(path_or_text, nrows=None):
     separator = next((sep for sep, n in counts.items() if min(n) > 0 and len(set(n)) <= 2), None)
     try:
         if separator is None:
-            table = pd.read_csv(io.StringIO("\n".join(lines)), sep=r"\s+", na_values=NA_VALUES, nrows=nrows)
+            table = pd.read_csv(io.StringIO("\n".join(lines)), sep=r"\s+", na_values=NA_VALUES)
         else:
             dialect = csv.Sniffer().sniff(sample, delimiters=separator)
-            table = pd.read_csv(io.StringIO("\n".join(lines)), sep=dialect.delimiter, na_values=NA_VALUES, nrows=nrows, skipinitialspace=True)
+            table = pd.read_csv(io.StringIO("\n".join(lines)), sep=dialect.delimiter, na_values=NA_VALUES, skipinitialspace=True)
     except (pd.errors.ParserError, csv.Error, ValueError) as error:
         raise DataError(f"the table cannot be read: {error}") from None
     table.columns = [str(column).strip().strip('"').strip("'") for column in table.columns]

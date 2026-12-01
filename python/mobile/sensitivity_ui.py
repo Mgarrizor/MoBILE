@@ -22,13 +22,12 @@ from .sensitivity_results import (
     metric_from_entry, monthly_table, output_info,
 )
 from .sensitivity_runs import (
-    OLD_STUDY, StudyState, create_study, describe_parameter, list_studies, read_study, run_study, studies_dir, study_label,
+    StudyState, create_study, describe_parameter, list_studies, read_study, run_study, studies_dir, study_label,
     study_parameters,
 )
 
 N_CHOICES = {str(2**k): f"{2**k:,}" for k in range(1, 15)}
 DEFAULT_N = "256"
-FIELDS = ("dist", "low", "high", "mean", "sd", "lnmean", "lnsd")
 
 SA_STYLE = """
 .sa-row { display: flex; align-items: center; gap: 0.5rem; min-height: 2.6rem; }
@@ -242,7 +241,7 @@ def sensitivity_card():
         ui.card_header("Sensitivity analysis (Sobol)"),
         ui.p(
             "Runs the model for many combinations of the parameters you tick, drawn from their distributions, with the setup ",
-            "applied in tab 1, the HA (and so the agents) and seed of the sidebar, and every other parameter at its slider value above. ",
+            "applied in tab 1 and its HA (and so the agents) and seed, and every other parameter at its slider value above. ",
             "Sobol indices then say how much of the variance of an output each parameter explains, alone (S1) or with the others (ST).",
             class_="small text-muted mb-1",
         ),
@@ -262,7 +261,7 @@ def sensitivity_card():
                 ui.h6("Runs"),
                 ui.div(
                     ui.input_switch("sa_stochastic", with_tip("Stochastic", "Repeat the whole analysis for several seeds, from the "
-                                    "sidebar seed up, with the same samples. The indices of each seed show how much chance changes them."),
+                                    "seed of tab 1 up, with the same samples. The indices of each seed show how much chance changes them."),
                                     value=False),
                     ui.panel_conditional("input.sa_stochastic", ui.input_numeric("sa_n_seeds", "Number of seeds", value=5, min=2, step=1)),
                     class_="sa-stochastic mb-2",
@@ -310,7 +309,7 @@ def _percent(share):
     return f"{100 * share:.1f}%" if share >= 0.01 else f"{100 * share:.2g}%"
 
 
-def _clock(seconds):
+def hms(seconds):
     seconds = int(round(seconds))
     return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 
@@ -369,7 +368,7 @@ def sensitivity_server(input, output, session, setup, slider_setup, overrides, s
         if not parameters:
             return ui.p("Tick at least two parameters to sample.", class_="small text-muted")
         seeds = seeds_wanted()
-        problems = design_problems(parameters, n, input.sa_second_order())
+        problems = design_problems(parameters, n)
         if seeds is None:
             problems.append("The number of seeds must be a positive whole number.")
         if problems:
@@ -421,7 +420,7 @@ def sensitivity_server(input, output, session, setup, slider_setup, overrides, s
             ui.notification_show("A run is in progress: wait for it, or cancel it, before an analysis.", type="warning")
             return
         parameters, n, seeds = chosen(), int(input.sa_n()), seeds_wanted()
-        problems = design_problems(parameters, n, input.sa_second_order())
+        problems = design_problems(parameters, n)
         nagent, seed = agents(), input.seed()
         if not all(isinstance(value, int) and value >= 1 for value in (nagent, seed)) or seeds is None:
             problems.append("HA must be positive, and the seed and number of seeds positive whole numbers.")
@@ -466,9 +465,6 @@ def sensitivity_server(input, output, session, setup, slider_setup, overrides, s
         if record["status"] == "finished":
             ui.notification_show("This analysis has finished: every run is done.", type="message")
             return
-        if "const" in record["run_inputs"]:
-            ui.notification_show(OLD_STUDY, type="error")
-            return
         start(folder)
 
     @reactive.effect
@@ -498,7 +494,7 @@ def sensitivity_server(input, output, session, setup, slider_setup, overrides, s
                 return ui.card(ui.p("Starting the analysis…", class_="mb-0"), class_="mt-3")
             text = f"Runs: {done:,} of {total:,} done, {active} running now"
             text += f", {failed:,} failed" if failed else ""
-            text += f". Elapsed {_clock(elapsed)}" + (f", about {_clock(left)} left." if left is not None else ".")
+            text += f". Elapsed {hms(elapsed)}" + (f", about {hms(left)} left." if left is not None else ".")
             if state.cancelled:
                 text = "Cancelling: stopping the runs in progress…"
             bar = ui.div(class_="progress-bar", style=f"width: {100 * done / max(total, 1):.1f}%;")
@@ -661,14 +657,14 @@ def sensitivity_server(input, output, session, setup, slider_setup, overrides, s
         if analysis_task.status() != "running":
             return None
         reactive.invalidate_later(1)
-        done, total, _, _, elapsed, left, message = reading.snapshot()
+        done, total, _, _, _, left, message = reading.snapshot()
         if message != "Reading" or total == 0:
             return ui.p("Starting…", class_="small text-muted mt-2 mb-0")
         if reading.cancelled:
             return ui.p("Cancelling…", class_="small text-muted mt-2 mb-0")
         if done == total:
             return ui.p("Computing the indices…", class_="small text-muted mt-2 mb-0")
-        text = f"Reading the runs: {done:,} of {total:,}" + (f", about {_clock(left)} left" if left is not None else "")
+        text = f"Reading the runs: {done:,} of {total:,}" + (f", about {hms(left)} left" if left is not None else "")
         bar = ui.div(class_="progress-bar", style=f"width: {100 * done / total:.1f}%;")
         return ui.div(ui.p(text, class_="small text-muted mb-1"), ui.div(bar, class_="progress", style="height: 0.4rem;"), class_="mt-2")
 
@@ -708,9 +704,9 @@ def sensitivity_server(input, output, session, setup, slider_setup, overrides, s
     async def show_result():
         outcome = result()
         kind = outcome.get("kind") if outcome and "error" not in outcome else None
-        ui.update_navs("sa_view", selected=kind or "none")
+        ui.update_navset("sa_view", selected=kind or "none")
         if kind == "scalar":
-            ui.update_navs("sa_pairs_view", selected="yes" if outcome["second_order"] else "no")
+            ui.update_navset("sa_pairs_view", selected="yes" if outcome["second_order"] else "no")
             await send_figure(session, "sa_indices", indices_figure(outcome))
             if outcome["second_order"]:
                 await send_figure(session, "sa_pairs", second_order_figure(outcome))
@@ -781,25 +777,25 @@ def sensitivity_server(input, output, session, setup, slider_setup, overrides, s
         study = Path(input.sa_previous() or "analysis").name
         return f"{study}_{metric.variable}_{suffix}" if metric else f"{study}_{suffix}"
 
-    @render.download(filename=lambda: _download_name("indices.csv"))
+    @render.download_button(filename=lambda: _download_name("indices.csv"))
     def sa_download_csv():
         outcome = result()
         if outcome and outcome.get("kind") == "scalar":
             yield f"# {outcome['description']}\n" + indices_table(outcome).to_csv(index=False)
 
-    @render.download(filename=lambda: _download_name("indices_by_month.csv"))
+    @render.download_button(filename=lambda: _download_name("indices_by_month.csv"))
     def sa_download_months():
         outcome = result()
         if outcome and outcome.get("kind") == "months":
             yield f"# {outcome['description']}\n" + monthly_table(outcome).to_csv(index=False)
 
-    @render.download(filename=lambda: _download_name("indices_by_age.csv"))
+    @render.download_button(filename=lambda: _download_name("indices_by_age.csv"))
     def sa_download_ages():
         outcome = result()
         if outcome and outcome.get("kind") == "ages":
             yield f"# {outcome['description']}\n" + monthly_table(outcome).to_csv(index=False)
 
-    @render.download(filename=lambda: _download_name("index_maps.nc"))
+    @render.download_button(filename=lambda: _download_name("index_maps.nc"))
     def sa_download_nc():
         outcome = result()
         if outcome and outcome.get("kind") == "cells":

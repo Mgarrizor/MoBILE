@@ -8,7 +8,7 @@ from pathlib import Path
 
 from shiny import reactive, render, ui
 
-from .calibration_engine import CalibrationError, _clock, _seconds_since, read_calibration, read_cluster
+from .calibration_engine import CalibrationError, duration_text, read_calibration, read_cluster, seconds_since
 from .cluster import (ClusterError, ClusterSettings, account_advice, certificate, choices, cluster_info, folder_advice, info_rows,
                       job_cost, last_log,
                       load_settings, observation_files, refresh, remote_folder, runs_at_once, save_settings, send, stop, submit,
@@ -232,8 +232,8 @@ def cluster_server(input, output, session, chosen, changed):
             lines.append("Jobs: " + ", ".join(f"{job['id']} {(job.get('state') or '?').lower()}" for job in jobs))
         else:
             lines.append("No job submitted yet: Submit job.")
-        since = _seconds_since(cluster.get("refreshed"))
-        lines.append(f"Refreshed {_clock(since)} ago" if since != float("inf") else "Not refreshed yet")
+        since = seconds_since(cluster.get("refreshed"))
+        lines.append(f"Refreshed {duration_text(since)} ago" if since != float("inf") else "Not refreshed yet")
         return ui.tags.ul(*[ui.tags.li(line) for line in lines], class_="small mt-2 mb-0")
 
     @render.ui

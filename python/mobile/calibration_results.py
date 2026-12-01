@@ -10,8 +10,8 @@ import optuna.visualization as vis
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from .calibration_engine import CONSTRAINT, LIMITS, PERSISTENCE, REGIME, front, open_study, read_calibration, trials_table
-from .plots import COMPARED, GRID, MODELLED, OBSERVED, _base_layout
+from .calibration_engine import CONSTRAINT, PERSISTENCE, REGIME, front, open_study, read_calibration, trials_table
+from .plots import COMPARED, GRID, MODELLED, OBSERVED, base_layout
 
 # Said by Optuna whenever a target is given to PED-ANOVA; ours is given the right way (results_figure)
 warnings.filterwarnings("ignore", message="PedAnovaImportanceEvaluator computes the importances of params to achieve low")
@@ -111,6 +111,20 @@ def results_figure(folder, kind, index=0):
     return figure
 
 
+def log_objective(figure):
+    """A copy of a figure of Optuna's (e.g. the slice) with its objective axes (y) on a log scale, and a note saying how many
+    of its points cannot be drawn there (a value at or below 0, e.g. a correlation), if any."""
+    figure = go.Figure(figure)
+    values = np.concatenate([np.asarray(trace.y, dtype="f8") for trace in figure.data if trace.y is not None] or [np.array([])])
+    hidden = int(np.sum(values <= 0))
+    figure.update_yaxes(type="log")
+    if hidden:
+        figure.add_annotation(x=0, y=1, xref="paper", yref="paper", xanchor="left", yanchor="bottom", showarrow=False,
+                              text=f"{hidden} value{'s' if hidden > 1 else ''} at or below 0 not shown on the log scale",
+                              font={"size": 11, "color": "#64748b"})
+    return figure
+
+
 def _cell(record, k):
     cell = record["temperature"]["cells"][k]
     return f"{cell['lat']:g}°N, {cell['lon']:g}°E"
@@ -130,7 +144,7 @@ def value_panels(record):
             low, high = temperature["trend"]
             panels.append((f"Temperature trend ({low:g} to {high:g} °C per decade, 0 on {temperature['trend_centre']})",
                            lambda trial: trial.user_attrs.get("dT_trend", np.nan), "dT_trend [°C per decade]", 0.0))
-    for parameter in record.get("parameters", []):
+    for parameter in record["parameters"]:
         name, log = parameter["name"], parameter["distribution"] == "loguniform"
         panels.append((f"{name} ({'log-uniform' if log else 'uniform'}, {parameter['low']:.4g} to {parameter['high']:.4g})",
                        lambda trial, name=name, log=log: (np.log10(trial.params[name]) if log else trial.params[name])
@@ -177,7 +191,7 @@ def distributions_figure(record, complete, index, front, every_trial=None):
             figure.add_vline(x=line_at, line={"color": GRID, "dash": "dot"}, row=row, col=column)
         figure.update_xaxes(title_text=axis_title, gridcolor=GRID, row=row, col=column)
         figure.update_yaxes(title_text="% of the trials" if column == 1 else None, gridcolor=GRID, row=row, col=column)
-    figure.update_layout(_base_layout(), plot_bgcolor="white", barmode="overlay", height=max(HEIGHT, 300 * rows + 120),
+    figure.update_layout(base_layout(), plot_bgcolor="white", barmode="overlay", height=max(HEIGHT, 300 * rows + 120),
                          legend={"orientation": "h", "x": 0.5, "xanchor": "center", "y": -0.15, "yanchor": "top"})
     figure.update_annotations(font={"size": 12})
     return figure
@@ -191,21 +205,18 @@ FADE_SCALE = [[0.0, "#cfe1f2"], [1.0, "#0b3c6e"]]  # One hue, light (never fades
 def _regime_trials(complete):
     known = [trial for trial in complete if trial.user_attrs.get(REGIME)]
     if not known:
-        raise ResultsError("no trial records its regime: calibrations made since it was added do (they write the new cases)")
+        raise ResultsError("no trial records its regime: it is measured from the new cases (out_I_new)")
     return known
 
 
-def died_out(violation, persistence, limits):
+def died_out(violation, persistence):
     """Whether a trial is infeasible because transmission died out (or an objective's series did not vary), as the engine
-    judges it from how long transmission lasted (persistence: every seed died out, or a flat series), and
-    not only because an objective is beyond its limit (limits: {objective: excess}, > 0 beyond). violation: the largest
-    of its constraints. A trial of a calibration from before persistence was kept: infeasible with no limit broken."""
+    judges it from how long transmission lasted (persistence: every seed died out, or a flat series), and not only
+    because an objective is beyond its limit. violation: the largest of its constraints."""
     if violation is None or violation <= 0:
         return False
-    if persistence:
-        seeds = len(persistence.get("last") or [])
-        return (seeds > 0 and persistence.get("died_out", 0) == seeds) or bool(persistence.get("flat"))
-    return not any(excess > 0 for excess in (limits or {}).values())
+    seeds = len(persistence.get("last") or [])
+    return (seeds > 0 and persistence.get("died_out", 0) == seeds) or bool(persistence.get("flat"))
 
 
 def beyond_limits(limits):
@@ -214,7 +225,7 @@ def beyond_limits(limits):
 
 
 def _died(trial):
-    return died_out(trial.user_attrs.get(CONSTRAINT, (-1.0,))[0], trial.user_attrs.get(PERSISTENCE), trial.user_attrs.get(LIMITS))
+    return died_out(trial.user_attrs.get(CONSTRAINT, (-1.0,))[0], trial.user_attrs.get(PERSISTENCE))
 
 
 def boundary_figure(record, complete, measure):
@@ -242,7 +253,7 @@ def boundary_figure(record, complete, measure):
         figure.update_xaxes(title_text=axis_title, gridcolor=GRID, row=row, col=column)
         figure.update_yaxes(title_text=axis if column == 1 else None, gridcolor=GRID, row=row, col=column,
                             **({"range": [-0.05, 1.05]} if measure == "fade_out" else {"rangemode": "tozero"}))
-    figure.update_layout(_base_layout(), plot_bgcolor="white", height=max(HEIGHT, 300 * rows + 120),
+    figure.update_layout(base_layout(), plot_bgcolor="white", height=max(HEIGHT, 300 * rows + 120),
                          legend={"orientation": "h", "x": 0.5, "xanchor": "center", "y": -0.15, "yanchor": "top"})
     figure.update_annotations(font={"size": 12})
     return figure
@@ -279,7 +290,7 @@ def boundary_pairs_figure(record, complete):
             hovertemplate=f"%{{text}}: died out, {shown[a][2]} %{{x:.4g}}, {shown[b][2]} %{{y:.4g}}<extra></extra>"), row=row, col=column)
         figure.update_xaxes(title_text=shown[a][2], gridcolor=GRID, row=row, col=column)
         figure.update_yaxes(title_text=shown[b][2], gridcolor=GRID, row=row, col=column)
-    figure.update_layout(_base_layout(), plot_bgcolor="white", height=max(HEIGHT, 300 * rows + 120),
+    figure.update_layout(base_layout(), plot_bgcolor="white", height=max(HEIGHT, 300 * rows + 120),
                          legend={"orientation": "h", "x": 0.5, "xanchor": "center", "y": -0.15, "yanchor": "top"})
     figure.update_annotations(font={"size": 12})
     return figure

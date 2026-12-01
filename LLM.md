@@ -24,7 +24,7 @@ Check provenance before comparing anything: `md5 mobile.out` in each run directo
 
 ## Branches and tests
 
-Follow CONTRIBUTING.md. In short: never push to `gui` or `main`, nor force-push anywhere; work on a branch from `gui` and open a pull request. Run the Python tests before proposing changes to `python/`, and keep `python/mobile/default_params.txt` in step with the model defaults.
+Follow CONTRIBUTING.md. In short: never push to `gui` or `main`, nor force-push anywhere; work on one branch per feature from `gui` (`gui-*` for the GUI only, `main-*` when the model changes too) and open a pull request. Run the Python tests before proposing changes to `python/`, and keep `python/mobile/parameters.yaml` in step with the model's `&CONST` defaults. `python/GUI.md` is the reference of the GUI; its Part IV says how the package is organised, tested and extended.
 
 ## Style
 

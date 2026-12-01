@@ -19,7 +19,7 @@ def _git(mobile, *args):
     return done.stdout.strip() if done.returncode == 0 else None
 
 
-def _md5(path):
+def file_md5(path):
     return hashlib.md5(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
@@ -185,7 +185,7 @@ def write_manifest(config, result, prebuilt=None):
         "mobile": str(mobile),
         "commit": _git(mobile, "rev-parse", "HEAD"),
         "dirty": bool(_git(mobile, "status", "--porcelain")),
-        "binary_md5": _md5(Path(prebuilt) if prebuilt else result.run_dir / "output" / "mobile.out"),
+        "binary_md5": file_md5(Path(prebuilt) if prebuilt else result.run_dir / "output" / "mobile.out"),
         "prebuilt": str(prebuilt) if prebuilt else None,
         "run": config.run,
         "inputs": config.inputs,

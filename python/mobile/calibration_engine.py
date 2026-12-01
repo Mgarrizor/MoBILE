@@ -26,6 +26,7 @@ period so that it leaves the mean of each cell, and so the gaps and their order,
 """
 
 import datetime
+import errno
 import fcntl
 import json
 import math
@@ -36,6 +37,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+import traceback
 from contextlib import closing
 from dataclasses import replace
 from functools import lru_cache
@@ -57,16 +59,11 @@ from .driving import LAT_NAMES, LON_NAMES, POP_NAMES, TEMP_NAMES, TIME_NAMES, fi
 from .grid import pop_coordinates
 from .parameters import to_model
 from .region import cut_inputs
-from .results import _md5
+from .results import file_md5
 from .rundir import new_run_id, period_steps
 from .runner import NETCDF_LOCK, RUN_PID, BuildOnce, RunCancelled, Runner, stop_left
 from .setup import from_fields, to_dict
 
-# Raised when a change means calibrations made before cannot be resumed (e.g. 2: the first trial has no offset; 3: a
-# filtered objective is filtered over the whole period and only then cut to each window). They can still be looked at.
-VERSION = 3
-OLD_CALIBRATION = ("This calibration was made by an earlier version of the calibration engine: it can be looked at, but not "
-                   "resumed. Start a new calibration.")
 FOLDER = "calibration"
 RECORD = "calibration.json"
 DATABASE = "optuna.db"
@@ -97,6 +94,10 @@ TRIALS = "trials"
 BINARY = Path("bin") / "mobile.out"
 ATTEMPTS = 2  # A failed run is tried once more before its trial fails
 FAIL_FAST = 3  # The calibration stops if this many trials fail before any completes: they would all fail alike
+# Deleted from a completed trial once it is off the Pareto front (prune_trials): its plots are drawn from what was kept
+# in SERIES. In each seed's folder, then in the trial's (the temperature with its offsets)
+PRUNED_RUN = ("output", "run.log")
+PRUNED_TRIAL = ("t2m.nc",)
 SAMPLERS = {
     "tpe": "TPE (Tree-structured Parzen Estimator): multivariate, with constant liar for trials run side by side",
     "random": "Random: every trial drawn independently, as a reference",
@@ -191,7 +192,7 @@ def offsets_from(temperature, values):
     each dT_k as sampled."""
     cells, means = temperature["cells"], temperature["means"]
     trend = {"dT_trend": values["dT_trend"]} if temperature.get("trend") else {}
-    if not temperature.get("ordered", True):
+    if not temperature["ordered"]:
         return {**{f"dT_{k + 1}": values[f"dT_{k + 1}"] for k in range(len(cells))}, **trend}
     offsets = [values["dT_1"]]
     for k in range(1, len(cells)):
@@ -208,7 +209,7 @@ def baseline(temperature):
     if trend and not trend[0] <= 0.0 <= trend[1]:
         return None
     no_trend = {"dT_trend": 0.0} if trend else {}
-    if not temperature.get("ordered", True):
+    if not temperature["ordered"]:
         return {**{f"dT_{k + 1}": 0.0 for k in range(len(means))}, **no_trend} if low <= 0.0 <= high else None
     values = {"dT_1": 0.0, **{f"gap_{k + 1}": means[k] - means[k - 1] for k in range(1, len(means))}, **no_trend}
     inside = low <= 0.0 <= high and all(temperature["gap"][0] <= values[f"gap_{k + 1}"] <= temperature["gap"][1] for k in range(1, len(means)))
@@ -339,7 +340,6 @@ def create_calibration(config, objectives, parameters=(), temperature=None, seed
         shutil.rmtree(folder)
         raise
     record = {
-        "version": VERSION,
         "status": "created",
         "date": datetime.datetime.now().isoformat(timespec="seconds"),
         "setup": to_dict(config),
@@ -351,7 +351,8 @@ def create_calibration(config, objectives, parameters=(), temperature=None, seed
         "validation": validation,
         OBSERVATION: observation,
         "objectives": [{"space": "people", "aggregation": None, "steps": [], **objective, "data": str(Path(objective["data"]).resolve()),
-                        **({"data_raw": str(Path(objective["data_raw"]).resolve())} if objective.get("data_raw") else {}),
+                        **({"data_raw": str(Path(objective["data_raw"]).resolve()), "data_steps": list(objective.get("data_steps") or [])}
+                           if objective.get("data_raw") else {}),
                         "direction": DIRECTIONS[objective["metric"]]} for objective in objectives],
         "views": [{"space": "people", "aggregation": None, "steps": [],
                    **{key: value for key, value in view.items() if key not in ("metric", "direction")},
@@ -387,7 +388,8 @@ def _validation(validation, objectives):
     windows = [(str(first.date()), str(last.date())) for first, last in windows]
     for objective in objectives:
         if not objective.get("data_raw"):
-            raise CalibrationError(f"{objective['name']}: a validation window needs the observations as loaded: add the objective again")
+            raise CalibrationError(f"{objective['name']}: a validation window needs the observations as loaded, which an objective whose data "
+                                   "combine other data sets does not keep")
         data = read_observations(objective["data_raw"])
         if data.shape != "dated":
             raise CalibrationError(f"{objective['name']}: a validation window needs dated observations")
@@ -449,8 +451,8 @@ def _observation(observation, objectives):
         raise CalibrationError("the observational model needs at least 20 draws (500 by default)")
     for objective in objectives:
         if not objective.get("data_raw"):
-            raise CalibrationError(f"{objective['name']}: the observational model needs the observations as loaded: add the "
-                                   "objective again")
+            raise CalibrationError(f"{objective['name']}: the observational model needs the observations as loaded, "
+                                   "which an objective whose data combine other data sets does not keep")
         if "N" not in read_observations(objective["data_raw"]).extra:
             raise CalibrationError(f"{objective['name']}: the observational model needs the observations' population (a column N)")
     return {"model": "negbin", "rho": rho, "k": k, "draws": draws}
@@ -469,7 +471,7 @@ def resolved(folder, record):
     (calibration sent to a cluster)."""
     def inside(items):
         return [{**item, **{key: _in_folder(folder, item[key]) for key in ("data", "data_raw") if item.get(key)}} for item in items]
-    return {**record, "objectives": inside(record["objectives"]), "views": inside(record.get("views") or [])}
+    return {**record, "objectives": inside(record["objectives"]), "views": inside(record["views"])}
 
 
 def setup_config(folder, record, mobile=None):
@@ -497,7 +499,7 @@ def suggest(trial, record):
                                                         log=parameter["distribution"] == "loguniform")
     offsets = {}
     temperature = record["temperature"]
-    if temperature and not temperature.get("ordered", True):
+    if temperature and not temperature["ordered"]:
         # Each cell or region on its own, within the same range: no order kept
         offsets = offsets_from(temperature, {**{f"dT_{k}": trial.suggest_float(f"dT_{k}", *temperature["first"])
                                                 for k in range(1, len(temperature["cells"]) + 1)},
@@ -536,23 +538,23 @@ def observed_series(objective, run_dirs, validation=None, part=None, observation
                    for member in model_members(run_dir, objective["variable"], objective["space"], None, objective["aggregation"])]
         counts = [member for run_dir in run_dirs for member in model_count_members(run_dir, objective["variable"])]
         model, data, _, draws = process_observed(members, counts, objective["steps"], read_observations(objective["data_raw"]),
-                                                 objective.get("data_steps", []), observation, validation=validation, part=part)
+                                                 objective["data_steps"], observation, validation=validation, part=part)
         return model, data, draws
     return (*objective_series(objective, run_dirs, validation, part), None)
 
 
 def objective_series(objective, run_dirs, validation=None, part=None):
     """(model, data) of an objective for the runs of a trial (one per seed). With the raw observations and their steps
-    (objectives made since: data_raw, data_steps), both are first cut to the period they share, then each processed by
+    (data_raw, data_steps), both are first cut to the period they share, then each processed by
     its own steps (calibration_model.process_both), so that e.g. a climatology covers the same years on both sides. With
-    only the observations as processed (earlier objectives), those, and the model output processed by its steps (for
+    only the observations as processed (an objective whose data combine other data sets), those, and the model output processed by its steps (for
     several seeds, the median of the seeds each processed). validation and part as for process_both: with a validation
     window, part "calibration" leaves them out, a part of validation_parts keeps that window only."""
     members = [member for run_dir in run_dirs
                for member in model_members(run_dir, objective["variable"], objective["space"], None, objective["aggregation"])]
     if objective.get("data_raw"):
         model, data, _ = process_both(members, objective["steps"], read_observations(objective["data_raw"]),
-                                      objective.get("data_steps", []), validation=validation, part=part)
+                                      objective["data_steps"], validation=validation, part=part)
         return model, data
     model = apply_steps(members[0], objective["steps"]) if len(members) == 1 else seed_spread(members, objective["steps"])
     return model, read_observations(objective["data"])
@@ -808,6 +810,35 @@ def trial_folder(folder, number):
     return Path(folder) / TRIALS / f"trial_{number:05d}"
 
 
+def prune_trials(folder, study, objectives):
+    """Delete the model output of the completed trials off the Pareto front (PRUNED_RUN, PRUNED_TRIAL), and return their
+    numbers. Their comparisons are drawn from SERIES; the drivers (output.nc, t2m.nc) only for trials of the front, which
+    keep their output, so a trial dropping off the front loses it. A trial without the series of every objective kept
+    (its plots then read its output) is left whole; failed trials too."""
+    trials = study.get_trials(deepcopy=False)
+    rows = [{"number": trial.number, "state": trial.state.name, "values": trial.values,
+             "violation": trial.user_attrs.get(CONSTRAINT, (None,))[0]} for trial in trials]
+    kept = set(front(study, rows))
+    pruned = []
+    for trial in trials:
+        if trial.state != optuna.trial.TrialState.COMPLETE or trial.number in kept:
+            continue
+        here = trial_folder(folder, trial.number)
+        doomed = [path for seed in sorted(here.glob("seed_*")) for path in (seed / name for name in PRUNED_RUN)]
+        doomed += [here / name for name in PRUNED_TRIAL]
+        doomed = [path for path in doomed if path.exists()]
+        if not doomed or not all(path.is_file() for index in range(len(objectives))
+                                 for path in _series_files(here / SERIES, index, None)):
+            continue
+        for path in doomed:
+            if path.is_dir():
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                path.unlink(missing_ok=True)
+        pruned.append(trial.number)
+    return pruned
+
+
 def stop_runs_left(folder):
     """Stop the model runs of a calibration still running on this computer although the process that ran it died (e.g. a
     GUI closed or crashed): they would go on writing in the trial folders the calibration, resumed, makes again, and
@@ -876,12 +907,10 @@ def run_calibration(folder, state, parallel=1, threads=None, deadline=None, tria
     clone, as for setup_config.
 
     The status is finished when the trials asked for have completed; stopped if the first FAIL_FAST trials all failed, or
-    more than CRASH_RATE of them (the record then holds the end of the log of a run, as failure); "stopped at deadline";
-    cancelled; or incomplete. Raises CalibrationError if another process runs it (is_running)."""
+    more than CRASH_RATE of them, at once if the disk or the quota is full, or on an error not expected (the record then
+    holds the end of the log of a run, or the error, as failure); "stopped at deadline"; cancelled; or incomplete. Raises CalibrationError if another process runs it (is_running)."""
     folder = Path(folder)
     record = read_calibration(folder)
-    if not resumable(record):
-        raise CalibrationError(OLD_CALIBRATION)
     cluster = read_cluster(folder)
     if cluster is not None:
         raise CalibrationError(f"this calibration was sent to {cluster.get('host')} ({cluster.get('folder')}): it runs there. "
@@ -898,11 +927,11 @@ def run_calibration(folder, state, parallel=1, threads=None, deadline=None, tria
         return _run_locked(folder, record, state, parallel, threads, deadline, trial_seconds, on_trial, mobile)
 
 
-def _now():
+def now_iso():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
-def _seconds_since(stamp):
+def seconds_since(stamp):
     try:
         return time.time() - datetime.datetime.fromisoformat(stamp).timestamp()
     except (TypeError, ValueError):
@@ -911,7 +940,7 @@ def _seconds_since(stamp):
 
 def read_status(folder):
     """The status file of a calibration ({job, host, pid, started, heartbeat, state, completed, failed, target, deadline}),
-    or None if it has none (never run, or made by an earlier version) or it cannot be read."""
+    or None if it has none (never run, or starting) or it cannot be read."""
     try:
         status = json.loads((Path(folder) / STATUS).read_text())
     except (OSError, ValueError):
@@ -919,7 +948,7 @@ def read_status(folder):
     return status if isinstance(status, dict) else None
 
 
-def _write_atomic(path, text):
+def write_atomic(path, text):
     temporary = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}")
     temporary.write_text(text)
     os.replace(temporary, path)
@@ -999,7 +1028,7 @@ def is_running(folder):
 
     By its status file: on this computer, the process holds the lock of the calibration (or, without locks, is alive); on
     another, Slurm still lists its job, or, where Slurm cannot be asked, it wrote the status less than STALE_SECONDS ago.
-    Without a status file (calibrations of an earlier version), by the lock."""
+    Without a status file (one starting), by the lock."""
     cluster = read_cluster(folder)
     if cluster is not None:
         return cluster_state(cluster) is not None
@@ -1016,7 +1045,7 @@ def is_running(folder):
     listed = in_squeue(status.get("job"))
     if listed is not None:
         return listed
-    return _seconds_since(status.get("heartbeat")) < STALE_SECONDS
+    return seconds_since(status.get("heartbeat")) < STALE_SECONDS
 
 
 def running_where(folder):
@@ -1029,23 +1058,23 @@ def running_where(folder):
         parts = [f"on {cluster.get('host')}"] + [f"job {job['id']} {job.get('state', '').lower()}" for job in jobs]
         if status.get("target"):
             parts.append(f"{status.get('completed', 0)} of {status['target']} trials completed")
-        refreshed = _seconds_since(cluster.get("refreshed"))
+        refreshed = seconds_since(cluster.get("refreshed"))
         if math.isfinite(refreshed):
-            heard = _seconds_since(status.get("heartbeat")) - refreshed
+            heard = seconds_since(status.get("heartbeat")) - refreshed
             if jobs and math.isfinite(heard):
-                parts.append(f"last heard of {_clock(heard)} before")
-            parts.append(f"as of the refresh {_clock(refreshed)} ago")
+                parts.append(f"last heard of {duration_text(heard)} before")
+            parts.append(f"as of the refresh {duration_text(refreshed)} ago")
         return ", ".join(parts)
     parts = [f"job {status['job']} on {status.get('host')}" if status.get("job") else f"process {status.get('pid')} on {status.get('host')}"]
-    since = _seconds_since(status.get("heartbeat"))
+    since = seconds_since(status.get("heartbeat"))
     if math.isfinite(since):
-        parts.append(f"last heard of {_clock(since)} ago")
+        parts.append(f"last heard of {duration_text(since)} ago")
     if status.get("target"):
         parts.append(f"{status.get('completed', 0)} of {status['target']} trials completed")
     return ", ".join(parts) if status else "in this or another process"
 
 
-def _clock(seconds):
+def duration_text(seconds):
     seconds = max(0, int(seconds))
     if seconds < 60:
         return f"{seconds} s"
@@ -1060,7 +1089,7 @@ class _Status:
 
     def __init__(self, folder, target, deadline):
         self.folder, self.lock, self.snapshot_at = Path(folder), threading.Lock(), 0.0
-        self.fields = {"job": os.environ.get("SLURM_JOB_ID"), "host": socket.gethostname(), "pid": os.getpid(), "started": _now(),
+        self.fields = {"job": os.environ.get("SLURM_JOB_ID"), "host": socket.gethostname(), "pid": os.getpid(), "started": now_iso(),
                        "heartbeat": None, "state": "running", "completed": 0, "failed": 0, "target": target,
                        "deadline": datetime.datetime.fromtimestamp(deadline, datetime.timezone.utc).isoformat(timespec="seconds")
                        if deadline else None}
@@ -1080,8 +1109,8 @@ class _Status:
 
     def write(self, snapshot=False, **fields):
         with self.lock:
-            self.fields.update(fields, heartbeat=_now())
-            _write_atomic(self.folder / STATUS, json.dumps(self.fields, indent=1) + "\n")
+            self.fields.update(fields, heartbeat=now_iso())
+            write_atomic(self.folder / STATUS, json.dumps(self.fields, indent=1) + "\n")
             if snapshot or time.time() - self.snapshot_at >= SNAPSHOT_SECONDS:
                 self.snapshot_at = time.time()
                 self._snapshot()
@@ -1157,11 +1186,11 @@ def _run_locked(folder, record, state, parallel, threads, deadline=None, trial_s
 
     def record_model(binary):
         with state.lock:
-            write_calibration(folder, {**read_calibration(folder), "binary_md5": _md5(binary)})
+            write_calibration(folder, {**read_calibration(folder), "binary_md5": file_md5(binary)})
 
     once = BuildOnce(folder / BINARY, record_model)
 
-    def run_seed(trial, run_config, seed):
+    def run_seed(run_config, seed):
         """The run folder of a seed of the trial, finished; raises TrialFailed, or RunCancelled."""
         name = f"seed_{seed}"
         result = None
@@ -1209,6 +1238,7 @@ def _run_locked(folder, record, state, parallel, threads, deadline=None, trial_s
             if time.time() + (expected or 0) > deadline:
                 at_deadline.set()
                 not_started(trial, "not started: the deadline was near")
+        prune(wait=False)
         values, offsets = suggest(trial, record)
         here = trial_folder(folder, trial.number)
         here.mkdir(parents=True, exist_ok=True)
@@ -1226,7 +1256,7 @@ def _run_locked(folder, record, state, parallel, threads, deadline=None, trial_s
                              # Sampled in the units shown on the sliders, written in those of the model
                              params={**config.params, **{name: to_model(name, float(value)) for name, value in values.items()}})
         try:
-            run_dirs = [run_seed(trial, run_config, seed) for seed in record["seeds"]]
+            run_dirs = [run_seed(run_config, seed) for seed in record["seeds"]]
             with NETCDF_LOCK:
                 window = record.get("validation")
                 kept = here / SERIES
@@ -1270,17 +1300,24 @@ def _run_locked(folder, record, state, parallel, threads, deadline=None, trial_s
         except RunCancelled:
             trial.set_user_attr("cancelled", True)
             raise
-        except (TrialFailed, DataError) as error:
+        except (TrialFailed, DataError, OSError) as error:  # OSError: e.g. its series could not be written
             trial.set_user_attr("failure", str(error)[-2000:])
             state.count("failed")
             with state.lock:
                 state.failure = state.failure or str(error)
                 systematic = state.failed >= FAIL_FAST and state.done == state.done_before
                 crashing = failed_before + state.failed > crash_limit
-            if systematic or crashing:
+            # The disk full, or the quota (e.g. on a cluster): every trial after it would fail alike
+            full = isinstance(error, OSError) and error.errno in (errno.ENOSPC, errno.EDQUOT)
+            if systematic or crashing or full:
                 state.update(message="stopped")
                 state.cancel()
             raise TrialFailed(str(error)) from None
+        except Exception:
+            # Not expected: it ends the calibration (Optuna raises it again), stopped, its traceback kept with the trial and
+            # in the record (_run_locked), for the GUI to show
+            trial.set_user_attr("failure", traceback.format_exc()[-2000:])
+            raise
         state.count("done")
         return results
 
@@ -1298,6 +1335,21 @@ def _run_locked(folder, record, state, parallel, threads, deadline=None, trial_s
         enough = len(study.get_trials(deepcopy=False, states=(optuna.trial.TrialState.COMPLETE, optuna.trial.TrialState.RUNNING)))
         if state.cancelled or at_deadline.is_set() or enough >= target:
             study.stop()
+
+    pruning = threading.Lock()
+
+    def prune(wait):
+        """prune_trials, at the start of each trial (wait False: skipped if another trial is at it; not after a trial, which
+        would hold up the count of those running in after_trial) and at the end."""
+        if not pruning.acquire(blocking=wait):
+            return
+        try:
+            with NETCDF_LOCK:  # Not while output is read
+                prune_trials(folder, study, objectives)
+        except OSError:
+            pass  # Never stops the calibration: done again at the next trial
+        finally:
+            pruning.release()
 
     state.update(message="Running")
     catch = (TrialFailed, RunCancelled)
@@ -1319,7 +1371,13 @@ def _run_locked(folder, record, state, parallel, threads, deadline=None, trial_s
                            gc_after_trial=False)
             if len(study.get_trials(deepcopy=False)) == before:
                 break
+    except Exception:  # noqa: BLE001 - not expected (objective): the calibration stops, its traceback as the failure
+        traceback.print_exc()
+        with state.lock:
+            state.failure = traceback.format_exc()[-2000:]
+        state.update(message="stopped")
     finally:
+        prune(wait=True)
         completed, failed = counts(study)
         if state.message == "stopped":
             outcome = "stopped"
@@ -1381,10 +1439,8 @@ def trial_comparison(folder, number, index=0, part=None, kind=OBJECTIVE):
 def set_trials(folder, n_trials):
     """Raise the number of trials a calibration runs to (it goes on to it when run again, e.g. a finished one), and return
     the record. Optuna keeps no target of its own: the study goes on from all its trials, as one longer run. Refused for
-    a calibration made by an earlier version, one running now, or fewer than have completed already."""
+    a calibration running now, or fewer than have completed already."""
     record = read_calibration(folder)
-    if not resumable(record):
-        raise CalibrationError(OLD_CALIBRATION)
     if isinstance(n_trials, bool) or not isinstance(n_trials, int) or n_trials < 1:
         raise CalibrationError(f"the number of trials must be a whole number above 0: {n_trials!r}")
     if is_running(folder):
@@ -1395,11 +1451,6 @@ def set_trials(folder, n_trials):
     record = {**record, "n_trials": n_trials}
     write_calibration(folder, record)
     return record
-
-
-def resumable(record):
-    """Whether a calibration was made by this version of the engine, and so can be run further."""
-    return record.get("version") == VERSION
 
 
 def status_of(folder, record):
@@ -1436,11 +1487,10 @@ def completed_trials(folder, record):
 
 
 def calibration_label(folder, record):
-    """e.g. 'dz_two_cells (finished, 100 of 100 trials completed, 2 objectives)'; '..., earlier version' if it cannot be resumed."""
+    """e.g. 'dz_two_cells (finished, 100 of 100 trials completed, 2 objectives)'."""
     done = completed_trials(folder, record)
     return (f"{Path(folder).name} ({status_of(folder, record)}, {done} of {record['n_trials']} trials completed, "
-            f"{len(record['objectives'])} objective{'s' if len(record['objectives']) > 1 else ''}"
-            f"{'' if resumable(record) else ', earlier version: cannot be resumed'})")
+            f"{len(record['objectives'])} objective{'s' if len(record['objectives']) > 1 else ''})")
 
 
 def best_trials(folder):

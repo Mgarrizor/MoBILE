@@ -87,8 +87,3 @@ def field_limits(field, log=False):
     if highest <= lowest:
         highest = lowest * 10 if log else lowest + 1.0
     return lowest, highest
-
-
-def mean_age(ages, fraction):
-    """Mean age in years, the people at a year of age being on average half a year older."""
-    return float(np.sum((ages + 0.5) * fraction) / np.sum(fraction))

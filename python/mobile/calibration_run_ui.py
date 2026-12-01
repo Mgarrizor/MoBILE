@@ -20,16 +20,16 @@ from shiny import reactive, render, ui
 from sqlalchemy.exc import SQLAlchemyError
 
 from .calibration_engine import (
-    OBJECTIVE, OLD_CALIBRATION, SAMPLER_LINKS, SAMPLERS, VIEW, CalibrationError, best_trials, calibration_label, calibrations_dir, create_calibration,
-    is_running, list_calibrations, log_base, read_calibration, read_cluster, resolved, resumable, run_calibration, running_where,
+    OBJECTIVE, SAMPLER_LINKS, SAMPLERS, VIEW, CalibrationError, best_trials, calibration_label, calibrations_dir, create_calibration,
+    is_running, list_calibrations, log_base, read_calibration, read_cluster, resolved, run_calibration, running_where,
     status_of,
     trial_band, trial_comparison,
     trial_folder, trials_table,
 )
 from .calibration_data import DataError, period_kind, read_observations
 from .calibration_metrics import DIRECTIONS, ENSEMBLE, pair
-from .calibration_model import DRIVER_PERIODS, DRIVERS, PEOPLE_OUTPUTS, driver_panel, validation_parts, validation_windows
-from .calibration_results import FIGURES, ResultsError, beyond_limits, died_out, figure_help, results_figure
+from .calibration_model import DRIVER_PERIODS, DRIVERS, DRIVERS_TIP, PEOPLE_OUTPUTS, driver_panel, validation_parts, validation_windows
+from .calibration_results import FIGURES, ResultsError, beyond_limits, died_out, figure_help, log_objective, results_figure
 from .calibration_steps import IN_CASES, STATISTICS
 from .calibration_progress import DOING, DONE, TODO, anchor
 from .cluster_ui import cluster_section, cluster_server
@@ -48,11 +48,13 @@ from .runner import NETCDF_LOCK
 from .shapes import ShapeError, areas, outlines, read_shapes
 from .sensitivity import SampledParameter
 from .sensitivity_runs import StudyState
+from .sensitivity_ui import hms
 from .outcome import run_name_problem
 
 OPTIONAL_OUTPUTS = (("out_I_new", "the regime of each trial (epidemic or endemic) is not measured"),
                     ("out_vect", "the drivers of a trial cannot show the vector density"),
-                    ("out_vecinfc", "the drivers of a trial cannot show the infective vector density"))  # Used if written
+                    ("out_vecinfc", "the drivers of a trial cannot show the infective vector density"),
+                    ("out_wpond", "the drivers of a trial cannot show the pond fraction"))  # Used if written
 MAX_CELLS = 20  # Temperature offsets are calibrated for at most this many cells or regions
 MAX_SIMULATED = 5000  # And the cells of the setup, grouped in regions or not, at most this many
 REFRESH_SECONDS = 3  # How often the progress of a calibration is drawn again while it runs
@@ -62,7 +64,7 @@ ELSEWHERE_SECONDS = 30  # How often the list of calibrations is read again while
 def calibration_run_card():
     return ui.card(
         ui.card_header("Calibration with Optuna"),
-        ui.p("Runs the model many times with the setup applied in tab 1, the HA and seed of the sidebar and the parameters of "
+        ui.p("Runs the model many times with the setup applied in tab 1 and its HA and seed, the parameters of "
              "the sliders, each time with other values of what is calibrated, chosen by ",
              ui.a("Optuna", href="https://optuna.org/", target="_blank"),
              " from the trials before: every run is processed and compared with the data as each objective says, and Optuna "
@@ -116,8 +118,9 @@ def calibration_run_card():
                            "shaded, the band of the middle 95 % of the draws; the Pareto table gives ρ̄, k and the share of the "
                            "data within the band (coverage: about 95 % for a model consistent with the data)."),
                 ui.tags.li("The band is a lower bound on the uncertainty: the months are drawn independently (a reporting error "
-                           "that persists for years would widen it), and each trial has one seed (the model's own randomness is "
-                           "not in it). The objectives need the observations as loaded with their population, a column N."),
+                           "that persists for years would widen it). With several seeds per trial, each seed gets its share of "
+                           "the draws around its own cases, pooled, so the band holds the model's own randomness too; with one "
+                           "seed it does not. The objectives need the observations as loaded with their population, a column N."),
                 class_="small text-muted mb-2"))),
         anchor("what"),
         ui.h6("What to calibrate", class_="mt-2"),
@@ -164,7 +167,7 @@ def calibration_run_card():
             ),
             ui.div(
                 ui.h6("Runs"),
-                ui.input_numeric("cal_seeds", ui.TagList(with_tip("Seeds per trial", "Each trial runs every seed, from the sidebar seed "
+                ui.input_numeric("cal_seeds", ui.TagList(with_tip("Seeds per trial", "Each trial runs every seed, from the seed of tab 1 "
                                  "up; the objectives compare the median of the seeds, each processed. " + KEPT_TIP), kept()),
                                  value=1, min=1, step=1),
                 ui.input_numeric("cal_threads", ui.TagList(with_tip("Threads per run", "CPU threads of each run, at first those of the "
@@ -202,7 +205,8 @@ def calibration_run_card():
             ui.input_action_button("cal_resume", with_tip("Resume here", "Runs the trials left of the calibration chosen on this "
                                    "computer. One sent to a cluster runs there: submit a job in Run on LEONARDO (CINECA)."), class_="w-100 text-nowrap"),
             ui.input_action_button("cal_template", with_tip("Use as template", "Fills this card and the objectives with those of the "
-                                   "calibration chosen (objectives, what to calibrate and its ranges, validation window, Optuna and runs), "
+                                   "calibration chosen (objectives with their limits, views, what to calibrate and its ranges, validation windows, "
+                                   "the observational model, Optuna and runs), "
                                    "for a new calibration: change what you like, then Create only or Run calibration. The calibration "
                                    "chosen is not changed."), class_="w-100 text-nowrap"),
             col_widths=(6, 3, 3),
@@ -228,9 +232,7 @@ def calibration_run_card():
                            "against the data of an objective; with the possible drivers of its run below it, to see how they "
                            "differ from where the calibration started."), class_="mb-1"),
             ui.output_ui("cal_best_choice"),
-            ui.tags.strong(with_tip("Possible drivers", "Rainfall and temperature as the run of this trial read them, and the vector "
-                                    "densities it gave (the mean over its simulated cells), each processed on its own and drawn below, "
-                                    "within the periods the model and the data share. All the panels zoom together."), class_="small"),
+            ui.tags.strong(with_tip("Possible drivers", DRIVERS_TIP.format(run="the run of this trial")), class_="small"),
             *[driver_controls(name, "cal_best_driver") for name in DRIVERS],
             ui.output_ui("cal_best_problem"),
             ui.div(id="cal_best_plot", style="min-height: 380px;"),
@@ -240,10 +242,7 @@ def calibration_run_card():
             ui.h6(with_tip("Where the calibration started", "Its first trial, with no temperature offset when the ranges allow it, "
                            "processed and scored like every trial, against the same data as the trial above; with the possible "
                            "drivers of its run below it, to see what the calibration changes."), class_="mb-1"),
-            ui.tags.strong(with_tip("Possible drivers", "Rainfall and temperature as the run of the start trial read them, and the "
-                                    "vector densities it gave (the mean over its simulated cells), each processed on its own and drawn "
-                                    "below, within the periods the model and the data share. All the panels zoom together."),
-                           class_="small"),
+            ui.tags.strong(with_tip("Possible drivers", DRIVERS_TIP.format(run="the run of the start trial")), class_="small"),
             *[driver_controls(name, "cal_start_driver") for name in DRIVERS],
             ui.output_ui("cal_start_problem"),
             ui.div(id="cal_start_plot", style="min-height: 380px;"),
@@ -257,6 +256,10 @@ def calibration_run_card():
                 ui.output_ui("cal_figure_objective"),
                 col_widths=(6, 6), fill=False,
             ),
+            ui.panel_conditional("input.cal_figure === 'slice'",
+                                 ui.input_switch("cal_figure_log", with_tip("Log scale", "The objective (the y axis) on a log "
+                                                 "scale, to tell apart the best trials when a few poor ones stretch the axis. "
+                                                 "Values at or below 0 cannot be drawn on it."), value=False)),
             ui.output_ui("cal_figure_help"),
             ui.div(id="cal_results_plot", style="min-height: 480px;"),
             class_="border rounded p-2 mt-3",
@@ -578,7 +581,7 @@ def infeasible_counts(record, rows):
     """(completed, died: those where transmission died out, {objective: trials beyond its limit} in the order of the
     objectives) of the trials of a calibration (rows of trials_table)."""
     completed = [row for row in rows if row["state"] == "COMPLETE"]
-    died = sum(died_out(row.get("violation"), row.get("persistence"), row.get("limits")) for row in completed)
+    died = sum(died_out(row.get("violation"), row.get("persistence")) for row in completed)
     beyond = {o["name"]: 0 for o in record["objectives"] if o.get("limit") is not None}
     for row in completed:
         for name in beyond_limits(row.get("limits")):
@@ -767,7 +770,7 @@ def front_columns(record):
             *[f"c:{part}:{k}" for part, _ in coverage_parts(record) for k in range(count)],
             *[f"t{k}" for k in range(len((record.get("temperature") or {}).get("means") or []))],
             *([TREND] if (record.get("temperature") or {}).get("trend") else []),
-            *[f"p:{parameter['name']}" for parameter in record.get("parameters", [])]}
+            *[f"p:{parameter['name']}" for parameter in record["parameters"]]}
 
 
 def window_columns(record):
@@ -792,9 +795,9 @@ def window_scores(record, row):
 
 def comparison_choices(record):
     """{choice: label} of what a trial can be drawn against: the objectives ("0", "1", …), then the views pinned with the
-    calibration ("v0", …), which are drawn but never optimised; older calibrations have none."""
+    calibration ("v0", …), which are drawn but never optimised."""
     return ({str(k): o["name"] for k, o in enumerate(record["objectives"])}
-            | {f"v{k}": f"{view['name']} (view)" for k, view in enumerate(record.get("views") or [])})
+            | {f"v{k}": f"{view['name']} (view)" for k, view in enumerate(record["views"])})
 
 
 def comparison_choice(choice):
@@ -818,7 +821,7 @@ def front_key(found):
     completed = [row for row in every if row["state"] == "COMPLETE"]
     dead = sum(bool(row.get("infeasible")) for row in completed)
     shape = (tuple(o["name"] for o in record["objectives"]), repr(record.get("validation")),
-             repr(record.get("temperature")), tuple(parameter["name"] for parameter in record.get("parameters", [])))
+             repr(record.get("temperature")), tuple(parameter["name"] for parameter in record["parameters"]))
     rows = tuple((row["number"], tuple(row["values"]), tuple(tuple(scores or ()) for scores in window_scores(record, row)),
                   tuple(sorted((row.get("offsets") or {}).items())), tuple(sorted((row.get("params") or {}).items())),
                   repr(row.get("coverage")))
@@ -983,24 +986,21 @@ def local():
                    title="On this computer only: not kept with the calibration, and not used by a job on a cluster.")
 
 
-REGION_SIZES = (0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.75, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)  # Tried for templates without one
 
 
 def template_regions(record_cells, cells, size=None):
-    """(size, ticked units) of the offsets of a template on the cells of the setup now: the size of its boxes (as kept,
-    else the first of REGION_SIZES whose boxes have the same centres and cells), None for one offset per cell; and the
-    set of (lat, lon) of its units. None if they cannot be matched (e.g. another setup)."""
+    """(size, ticked units) of the offsets of a template on the cells of the setup now: the size of its boxes, None for
+    one offset per cell; and the set of (lat, lon) of its units. None if they cannot be matched (e.g. another setup)."""
     wanted = {(round(c["lat"], 6), round(c["lon"], 6)): sorted((round(m["lat"], 6), round(m["lon"], 6)) for m in c.get("members") or [])
               for c in record_cells}
     if not any(wanted.values()):
         here = {(round(c["lat"], 6), round(c["lon"], 6)) for c in cells}
         return (None, set(wanted)) if set(wanted) <= here else None
-    for candidate in ((size,) if size else REGION_SIZES):
-        units = {(round(u["lat"], 6), round(u["lon"], 6)): sorted((round(m["lat"], 6), round(m["lon"], 6)) for m in u["members"])
-                 for u in regions(cells, candidate)}
-        if all(units.get(key) == members for key, members in wanted.items()):
-            return candidate, set(wanted)
-    return None
+    if not size:  # Regions are kept with the size of their boxes
+        return None
+    units = {(round(u["lat"], 6), round(u["lon"], 6)): sorted((round(m["lat"], 6), round(m["lon"], 6)) for m in u["members"])
+             for u in regions(cells, size)}
+    return (size, set(wanted)) if all(units.get(key) == members for key, members in wanted.items()) else None
 
 
 def unique_name(name, taken):
@@ -1015,11 +1015,6 @@ def _counted(offsets, parameters):
     """e.g. "2 offsets, 1 parameter", or "" for none."""
     return ", ".join(part for part in (f"{offsets} offset{'s' if offsets != 1 else ''}" if offsets else "",
                                       f"{parameters} parameter{'s' if parameters != 1 else ''}" if parameters else "") if part)
-
-
-def _clock(seconds):
-    seconds = int(round(seconds))
-    return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 
 
 def calibration_run_server(input, output, session, setup, objectives, overrides, selected_output, not_applied, load_template, busy,
@@ -1532,9 +1527,6 @@ def calibration_run_server(input, output, session, setup, objectives, overrides,
             ui.notification_show("Wait for the run, analysis or calibration in progress, or cancel it, before resuming.", type="warning")
             return
         record = read_calibration(folder)
-        if not resumable(record):
-            ui.notification_show(OLD_CALIBRATION, type="error")
-            return
         if record["status"] == "finished":
             ui.notification_show("This calibration has finished: all its trials are done.", type="message")
             return
@@ -1610,7 +1602,7 @@ def calibration_run_server(input, output, session, setup, objectives, overrides,
             ui.update_numeric("cal_obs_k_low", value=observed["k"][0])
             ui.update_numeric("cal_obs_k_high", value=observed["k"][1])
             ui.update_numeric("cal_obs_draws", value=observed["draws"])
-        # Optuna and runs; the sidebar seed is the first seed
+        # Optuna and runs; the seed of tab 1 is the first seed
         ui.update_select("cal_sampler", selected=record["sampler"]["name"])
         ui.update_numeric("cal_trials", value=record["n_trials"])
         ui.update_numeric("cal_startup", value=record["sampler"]["startup_trials"])
@@ -1620,7 +1612,7 @@ def calibration_run_server(input, output, session, setup, objectives, overrides,
         ui.update_text("cal_name", value=unique_name(name, set(list_names())))
         # Model parameters
         sliders = slider_setup()["sliders"]
-        calibrated = {parameter["name"]: parameter for parameter in record.get("parameters", [])}
+        calibrated = {parameter["name"]: parameter for parameter in record["parameters"]}
         for slider in sliders:
             ui.update_checkbox(f"cal_use_{slider}", value=slider in calibrated)
         for parameter in calibrated.values():
@@ -1652,7 +1644,7 @@ def calibration_run_server(input, output, session, setup, objectives, overrides,
                 ui.update_radio_buttons("cal_regions", selected=mode)
                 if size:
                     ui.update_numeric("cal_region_size", value=size)
-                pending = {"gap": tuple(temperature["gap"]), "ordered": bool(temperature.get("ordered", True))}
+                pending = {"gap": tuple(temperature["gap"]), "ordered": bool(temperature["ordered"])}
                 if redrawn:
                     pending["ticks"] = ticks  # Taken by the table when it is drawn again
                 else:
@@ -1663,7 +1655,7 @@ def calibration_run_server(input, output, session, setup, objectives, overrides,
                         ui.update_numeric("cal_gap_low", value=temperature["gap"][0])
                         ui.update_numeric("cal_gap_high", value=temperature["gap"][1])
                     if "cal_keep_order" in input:
-                        ui.update_switch("cal_keep_order", value=bool(temperature.get("ordered", True)))
+                        ui.update_switch("cal_keep_order", value=bool(temperature["ordered"]))
                 template_pending.set(pending)
         # Its setup in tab 1, its fixed parameters on the sliders, HA for its agents
         notes += load_template(record)
@@ -1706,7 +1698,7 @@ def calibration_run_server(input, output, session, setup, objectives, overrides,
             if message == "Starting":
                 return ui.card(ui.p("Starting the calibration…", class_="mb-0"), class_="mt-3")
             text = f"Trials: {done:,} of {total:,} done, {active} runs going now" + (f", {failed:,} failed" if failed else "")
-            text += f". Elapsed {_clock(elapsed)}" + (f", about {_clock(left)} left." if left is not None else ".")
+            text += f". Elapsed {hms(elapsed)}" + (f", about {hms(left)} left." if left is not None else ".")
             if state.cancelled:
                 text = "Cancelling: stopping the runs in progress…"
             bar = ui.div(class_="progress-bar", style=f"width: {100 * done / max(total, 1):.1f}%;")
@@ -1721,8 +1713,9 @@ def calibration_run_server(input, output, session, setup, objectives, overrides,
         if record["status"] == "finished":
             return ui.p(f"Calibration finished: {trials}.", class_="mt-3 mb-0")
         if record["status"] == "stopped":
-            return ui.card(ui.p(f"Calibration stopped: {record['failed']} trials failed, too many to go on (the first ones all, or "
-                                "more than one in ten). The end of the log of a run:", class_="mb-1"),
+            return ui.card(ui.p(f"Calibration stopped: {trials}. Too many trials failed to go on (the first ones all, or more than "
+                                "one in ten), the disk or the quota is full, or an error stopped it. The end of the log of a run, or the "
+                                "error:", class_="mb-1"),
                            ui.tags.pre(record.get("failure") or "", class_="small mb-1"),
                            ui.p("Fix the cause and press Resume.", class_="mb-0"), class_="border-danger mt-3")
         return ui.p(f"Calibration {record['status']}: {trials}. Choose it under Calibrations and press Resume to go on.", class_="mt-3 mb-0")
@@ -1764,10 +1757,10 @@ def calibration_run_server(input, output, session, setup, objectives, overrides,
                          f"{temperature['gap']} °C; means {', '.join(f'{m:.2f}' for m in temperature['means'])} °C")
             if temperature.get("trend"):
                 lines.append(trend_said(temperature))
-        lines += [f"{view['name']}: view of {view['variable']}, drawn for each trial, not optimised" for view in record.get("views") or []]
+        lines += [f"{view['name']}: view of {view['variable']}, drawn for each trial, not optimised" for view in record["views"]]
         if record.get("observation"):
             lines.append(observation_said(record["observation"]))
-        for parameter in record.get("parameters", []):
+        for parameter in record["parameters"]:
             lines.append(f"{parameter['name']}: {parameter['distribution']} from {parameter['low']:.4g} to {parameter['high']:.4g}")
         said = record_windows(folder)
         held = validation_windows(record.get("validation"))
@@ -1925,7 +1918,7 @@ def calibration_run_server(input, output, session, setup, objectives, overrides,
         names = [o["name"] for o in record["objectives"]]
         means = (record.get("temperature") or {}).get("means") or []
         trended = bool((record.get("temperature") or {}).get("trend"))
-        parameters = [parameter["name"] for parameter in record.get("parameters", [])]
+        parameters = [parameter["name"] for parameter in record["parameters"]]
         held = window_columns(record)
         observed_columns = OBSERVED_COLUMNS if record.get("observation") else ()
         covered = coverage_parts(record)
@@ -2218,6 +2211,9 @@ def calibration_run_server(input, output, session, setup, objectives, overrides,
             except (ValueError, RuntimeError, KeyError, ZeroDivisionError) as error:  # From Optuna's figures, e.g. too few trials
                 await send_new("cal_results_plot", key, lambda: message_figure(f"{FIGURES[kind][0]} cannot be drawn: {error}."))
                 return
+        if kind == "slice" and input.cal_figure_log():
+            await send_new("cal_results_plot", (*key, "log"), lambda: log_objective(results[key]))
+            return
         await send_new("cal_results_plot", key, results[key])
 
     def what_states():
@@ -2249,7 +2245,7 @@ def calibration_run_server(input, output, session, setup, objectives, overrides,
             "model": (DONE, f"{', '.join(variables)}, stored"),
             "compared": (DONE, "stored"),
             "objectives": (DONE, f"{len(objectives_)} stored"),
-            "what": (DONE, _counted(cells_, len(record.get("parameters", []))) or "stored"),
+            "what": (DONE, _counted(cells_, len(record["parameters"])) or "stored"),
             "created": (DONE, name),
         }
         status = status_of(folder, record)
