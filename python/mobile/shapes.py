@@ -17,7 +17,6 @@ import shapely
 from shapely.geometry import shape
 from shapely.validation import make_valid
 
-SHAPE_SUFFIXES = (".shp", ".zip")
 PARTS = (".shp", ".shx", ".dbf", ".prj")
 LONLAT = pyproj.CRS.from_epsg(4326)
 GEOD = pyproj.Geod(ellps="WGS84")

@@ -20,11 +20,10 @@ from dataclasses import replace
 from scipy import signal
 
 from .calibration_data import DataError, drop_window, select_window
-from .calibration_steps import TIME_UNITS, _design, apply_steps, edge_error_of, edge_reach, log_offset, regular_series
+from .calibration_steps import TIME_UNITS, apply_steps, edge_error_of, edge_reach, filter_design, log_offset, regular_series
 
 DRAWS = 500  # Reported series drawn from each model run, by default
 LEVELS = (2.5, 50.0, 97.5)  # Percentiles of the band: its low end, the median, its high end
-MODEL = "negbin"
 
 
 def draw(counts, rho, k, draws=DRAWS, seed=None):
@@ -107,10 +106,10 @@ def _batch_step(matrix, observations, step):
         periods = {"low": (long,), "high": (short,), "band": (short, long)}.get(step["type"])
         if periods is None:
             return None
-        sos = _design(step["type"], periods)
+        sos = filter_design(step["type"], periods)
         n = matrix.shape[1]
         filtered = signal.sosfiltfilt(sos, matrix, axis=1)
-        if step.get("edges", "keep") == "cut":
+        if step["edges"] == "cut":
             start, end = edge_reach(step["type"], periods, n, edge_error_of(step))
             if n - start - end < 2 * max(periods):
                 return None  # All cut: the steps themselves say so
@@ -121,15 +120,15 @@ def _batch_step(matrix, observations, step):
     return None
 
 
-def _through(matrix, observations, steps, others=None):
+def _through(matrix, observations, steps):
     """(matrix after the steps, Observations of the first row after them): each step on all the rows at once where it
     can be done so, else row by row by the steps themselves. The first row is always also done by the steps themselves,
     for the index of the result, and must agree."""
     for step in steps:
-        first = apply_steps(replace(observations, values=matrix[0].copy()), [step], others)
+        first = apply_steps(replace(observations, values=matrix[0].copy()), [step])
         batch = _batch_step(matrix, observations, step)
         if batch is None or batch.shape[1] != len(first.values):
-            batch = np.vstack([first.values] + [apply_steps(replace(observations, values=row.copy()), [step], others).values
+            batch = np.vstack([first.values] + [apply_steps(replace(observations, values=row.copy()), [step]).values
                                                 for row in matrix[1:]])
         elif not np.allclose(batch[0], np.asarray(first.values, dtype="f8"), equal_nan=True, rtol=1e-9, atol=1e-12):
             raise DataError(f"the draws went through step {step['kind']} differently from the observations: please report it")
@@ -154,25 +153,25 @@ def _cut(matrix, observations, windows, part, parts):
     return matrix[:, keep], kept
 
 
-def process_draws(monthly, matrix, steps, validation=None, part=None, others=None):
+def process_draws(monthly, matrix, steps, validation=None, part=None):
     """The draws (draws x months, of the model's series `monthly`, an Observations whose steps so far made it so) through
     the rest of an objective's steps, as calibration_model.process_both does the model's series: with a time filter,
     filtered over the whole period up to its last filter, then cut to the part, the rest of the steps on the part;
     without, cut first. Returns (processed matrix, the Observations of the first draw processed: the index)."""
-    from .calibration_model import _split_at_filter, validation_parts, validation_windows
+    from .calibration_model import split_at_filter, validation_parts, validation_windows
 
     windows = validation_windows(validation)
     if not windows or part is None:
-        return _through(matrix, replace(monthly, values=matrix[0].copy()), steps, others)
+        return _through(matrix, replace(monthly, values=matrix[0].copy()), steps)
     parts = validation_parts(validation)
-    split = _split_at_filter(steps)
+    split = split_at_filter(steps)
     if split is None:
         cut_matrix, cut_obs = _cut(matrix, replace(monthly, values=matrix[0].copy()), windows, part, parts)
-        return _through(cut_matrix, cut_obs, steps, others)
+        return _through(cut_matrix, cut_obs, steps)
     before, after = split
-    whole, whole_obs = _through(matrix, replace(monthly, values=matrix[0].copy()), before, others)
+    whole, whole_obs = _through(matrix, replace(monthly, values=matrix[0].copy()), before)
     cut_matrix, cut_obs = _cut(whole, whole_obs, windows, part, parts)
-    return _through(cut_matrix, cut_obs, after, others)
+    return _through(cut_matrix, cut_obs, after)
 
 
 def median_of(processed, observations):
