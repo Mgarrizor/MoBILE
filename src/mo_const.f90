@@ -306,7 +306,7 @@ MODULE mo_const
     real :: fA_chr                          ! Fraction of chronic asymptomatics
     integer :: tau_chr                      ! Duration of chronic parasitaemia
  
-    real :: alph_max, alph_min, k_alph      ! Symptomatics
+    real :: alph_max, alph_min, alph_a, k_alph  ! Symptomatics
     !real :: sig_m, e_m                     ! Old scheme
 
     ! Sigmoidal curve param ~ slope
@@ -509,6 +509,7 @@ MODULE mo_const
         tau_chr  = 365.*2    ! Duration of chronic parasitaemia  [unkown]
                           !
         k_alph   = 7.2476 ! (calibrated, Senegal)
+        alph_a   = 0.     ! Adult floor of alph_min: 0 keeps the decay to zero
         alph_min = 0.4258 ! (calibrated, Senegal) We take the lowest we can find from literature focusing on highly endemic areas reporting (with PCR) adult prevalence
                           !    1-0.311 (Malawi) Topazian    2020 [DOI:]
                           !    1-0.482 (DCR)    Mvumbi      2015 [DOI:]

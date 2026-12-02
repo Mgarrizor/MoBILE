@@ -166,8 +166,18 @@ parameters:
     max: 0.639
     curated: true
     info: Lowest probability that an infection is symptomatic, reached at high immunity, for a newborn. It falls with age
-      as alph_min exp(-age/k_alph), so that older agents with high immunity are mostly asymptomatic.
+      as alph_a + (alph_min - alph_a) exp(-age/k_alph), towards the adult floor alph_a.
     source: age_alph_min and prob_symp_sig in mo_agents.f90
+  alph_a:
+    group: Human
+    section: Symptomatic probability
+    value: 0.0
+    min: 0.0
+    max: 0.3
+    curated: true
+    info: Lowest probability that an infection is symptomatic, reached at high immunity, for an adult. The lowest
+      probability falls with age from alph_min towards this floor; 0 makes highly immune adults never symptomatic.
+    source: age_alph_min in mo_agents.f90
   k_alph:
     group: Human
     section: Symptomatic probability
@@ -175,7 +185,7 @@ parameters:
     min: 3.62
     max: 10.9
     curated: true
-    info: Age, in years, over which the lowest symptomatic probability (alph_min) falls by a factor e.
+    info: Age, in years, over which the lowest symptomatic probability falls from alph_min towards alph_a by a factor e.
     source: age_alph_min in mo_agents.f90
   fA_chr:
     group: Human
