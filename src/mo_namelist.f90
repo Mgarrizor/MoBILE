@@ -221,7 +221,7 @@ MODULE mo_namelist
                              rbiocapacity, rlarvsurv, rlarv_tmin, neggmn,            & ! Larvae and eggs (per species in init_constants)
                              rtgono, rtsporo,                                        & ! Gonotrophic and sporogonic thresholds (per species)
                              rbeta_indoor,                                           & ! Weight of the indoor temperature felt by adult vectors
-                             alph_min,k_alph                                               !
+                             alph_min,alph_a,k_alph                                        !
 
             ! Does the file exist?
             inquire (file=namelist_filename, iostat=iostats)

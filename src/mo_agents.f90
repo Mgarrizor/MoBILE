@@ -1906,7 +1906,7 @@ USE, INTRINSIC :: ISO_C_BINDING
                             people(iagent)%health_status%malaria_status%imm = min(people(iagent)%health_status%malaria_status%imm + dimmunity(people(iagent)%health_status%malaria_status%imm,e_0,e1,e2,A1), 1.)
                             !
                             ! Transition to symptomatic with probability prob_symp() if maternal immunity 
-                            if ((generate_random() < prob_symp_sig(people(iagent)%health_status%malaria_status%imm,alph_max,age_alph_min(people(iagent)%agent_ID%age,alph_min,k_alph), &
+                            if ((generate_random() < prob_symp_sig(people(iagent)%health_status%malaria_status%imm,alph_max,age_alph_min(people(iagent)%agent_ID%age,alph_min,alph_a,k_alph), &
                                                                                                                              age_i_star(people(iagent)%agent_ID%age,i_star_a,i_star_c,k_star),&
                                                                                                                              age_m_slope(people(iagent)%agent_ID%age,m_a,m_c,k_m))) & 
                                                     .and. (.not. people(iagent)%health_status%malaria_status%mat_im)) then 
@@ -2285,9 +2285,9 @@ USE, INTRINSIC :: ISO_C_BINDING
 
         end function clearance_half
         !
-        function age_alph_min(age,alph_min,k) result(alph_min_age)
+        function age_alph_min(age,alph_min,alph_a,k) result(alph_min_age)
             !! Minimum symptomatic probability as a function of age, decaying
-            !! exponentially from its newborn value.
+            !! exponentially from its newborn value to a finite adult floor.
 
         implicit none
 
@@ -2295,13 +2295,15 @@ USE, INTRINSIC :: ISO_C_BINDING
             !! Agent age [years]
         real, intent(in)  :: alph_min
             !! Minimum symptomatic fraction at age zero
+        real, intent(in)  :: alph_a
+            !! Minimum symptomatic fraction for adults (the floor the decay tends to)
         real, intent(in)  :: k
             !! e-folding age of the decay [years]
 
         real :: alph_min_age
             !! Minimum symptomatic fraction at this age
             !
-            alph_min_age  = alph_min*exp(-age/k)
+            alph_min_age  = alph_a + (alph_min - alph_a)*exp(-age/k)
 
         end function age_alph_min
         !
