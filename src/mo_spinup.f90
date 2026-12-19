@@ -114,9 +114,8 @@ subroutine DI(x_new,x_old,tol_SU,conv)
         ERROR STOP
     end if
     !
-    if (eps_SU <= tol_SU) then
-        conv = .true.
-    end if
+    ! Set on every call (also to .false.): with two fields tested, both must pass in the same year
+    conv = (eps_SU <= tol_SU)
     !
 end subroutine DI
 

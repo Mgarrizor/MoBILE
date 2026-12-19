@@ -300,6 +300,12 @@ MODULE mo_netcdf
             !
         end if
         !
+        if (out_imm_par) then
+            !
+            call write_check_3D(itime,imm_par,var_out,'NetCDF Status Anti-parasite Immunity',ncid_grp(2))
+            !
+        end if
+        !
         if (out_N_a) then
             !
             do k = 1, size(age_blocks(:))
@@ -470,7 +476,8 @@ MODULE mo_netcdf
         dim = dim +merge(1, 0, out_wurbn) +merge(1, 0, out_wperm)   +merge(1, 0, out_wpond) &
                   +merge(1, 0, out_vect)  +merge(1, 0, out_vecinfc) +merge(1, 0, out_larv)&
                   +merge(1, 0, out_EIR)   +merge(1, 0, out_P1)      +merge(1, 0, out_hbr) +merge(1, 0, out_E)&
-                  +merge(1, 0, out_imm)   +merge(1,0, out_N)        +merge(1,0, out_HA)
+                  +merge(1, 0, out_imm)   +merge(1,0, out_N)        +merge(1,0, out_HA)&
+                  +merge(1, 0, out_imm_par)
         !
         if (out_imm_a) then
             dim = dim + size(age_blocks(:))
@@ -970,19 +977,19 @@ MODULE mo_netcdf
         if ((out_imm) .and. (out_imm_a)) then
           !
           arr_VarID(var_out)=var_out
-          status = nf90_def_var(ncid = ncid_sbgrp(6), name = "imm_bulk", xtype = nf90_float, &
+          status = nf90_def_var(ncid = ncid_sbgrp(6), name = "imm_clin_bulk", xtype = nf90_float, &
                     dimids = (/ DimId(1), DimId(2), DimId(3)/), varid = arr_VarID(var_out))
           status = nf90_put_att(ncid = ncid_sbgrp(6), varid = arr_VarID(var_out), name = "units", values = "adimensional")
-          status = nf90_put_att(ncid = ncid_sbgrp(6), varid = arr_VarID(var_out), name = "long_name", values = "Bulk Immunity")
+          status = nf90_put_att(ncid = ncid_sbgrp(6), varid = arr_VarID(var_out), name = "long_name", values = "Bulk Clinical Immunity")
           var_out = var_out + 1
           !
         else if (out_imm) then
 
             arr_VarID(var_out)=var_out
-            status = nf90_def_var(ncid = ncid_grp(2), name = "imm", xtype = nf90_float, &
+            status = nf90_def_var(ncid = ncid_grp(2), name = "imm_clin", xtype = nf90_float, &
                       dimids = (/ DimId(1), DimId(2), DimId(3)/), varid = arr_VarID(var_out))
             status = nf90_put_att(ncid = ncid_grp(2), varid = arr_VarID(var_out), name = "units", values = "adimensional")
-            status = nf90_put_att(ncid = ncid_grp(2), varid = arr_VarID(var_out), name = "long_name", values = "Bulk Immunity")
+            status = nf90_put_att(ncid = ncid_grp(2), varid = arr_VarID(var_out), name = "long_name", values = "Bulk Clinical Immunity")
             var_out = var_out + 1
 
         end if
@@ -993,9 +1000,20 @@ MODULE mo_netcdf
                 status = nf90_def_var(ncid = ncid_sbgrp(6), name = imm_age_names(k), xtype = nf90_float, &
                           dimids = (/ DimId(1), DimId(2), DimId(3)/), varid = arr_VarID(var_out))
                 status = nf90_put_att(ncid = ncid_sbgrp(6), varid = arr_VarID(var_out), name = "units", values = "adimensional")
-                status = nf90_put_att(ncid = ncid_sbgrp(6), varid = arr_VarID(var_out), name = "long_name", values = "Age-disaggregated Immunity")
+                status = nf90_put_att(ncid = ncid_sbgrp(6), varid = arr_VarID(var_out), name = "long_name", values = "Age-disaggregated Clinical Immunity")
                 var_out = var_out + 1
             end do
+        end if
+        !
+        if (out_imm_par) then
+
+            arr_VarID(var_out)=var_out
+            status = nf90_def_var(ncid = ncid_grp(2), name = "imm_par", xtype = nf90_float, &
+                      dimids = (/ DimId(1), DimId(2), DimId(3)/), varid = arr_VarID(var_out))
+            status = nf90_put_att(ncid = ncid_grp(2), varid = arr_VarID(var_out), name = "units", values = "adimensional")
+            status = nf90_put_att(ncid = ncid_grp(2), varid = arr_VarID(var_out), name = "long_name", values = "Bulk Anti-parasite Immunity")
+            var_out = var_out + 1
+
         end if
         !
         ! Counts, not a per-person rate: unlike Ia/Aa/Ia_new/imm_a this is the

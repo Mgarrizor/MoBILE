@@ -15,13 +15,13 @@ MODULE mo_grid
 
   !===================== Subroutines =================================
 
-  subroutine grid_dis(idis,nxy,S,E,I,A,A_old,R,EIR,imm,hbr)
+  subroutine grid_dis(idis,nxy,S,E,I,A,A_old,R,EIR,imm,imm_par,hbr)
       implicit none
 
       integer, intent(in) :: idis
       integer, intent(in) :: nxy
       real, allocatable, target, intent(out) :: S(:),E(:),I(:),A(:),R(:)
-      real, allocatable, intent(out) :: A_old(:),EIR(:),imm(:), hbr(:)
+      real, allocatable, intent(out) :: A_old(:),EIR(:),imm(:),imm_par(:),hbr(:)
 
       ! Local use only
       integer :: indx, k, nthreads
@@ -59,18 +59,21 @@ MODULE mo_grid
         allocate(EIR(nxy))
         allocate(P1(nxy))
         allocate(imm(nxy))
+        allocate(imm_par(nxy))
         allocate(hbr(nxy))
         allocate(EIR_priv(nxy,nthreads))
         allocate(P1_priv(nxy,nthreads))
         allocate(esc_log(nxy))
         esc_log(:) = 0._8
         allocate(imm_priv(nxy,nthreads))
+        allocate(imm_par_priv(nxy,nthreads))
         allocate(hbr_priv(nxy,nthreads))
 
-        EIR(:) = 0.
-        P1(:) = 0.
-        imm(:) = 0.
-        hbr(:) = 0.
+        EIR(:)     = 0.
+        P1(:)      = 0.
+        imm(:)     = 0.
+        imm_par(:) = 0.
+        hbr(:)     = 0.
 
         if (diag_age) then
           !

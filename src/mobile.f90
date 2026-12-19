@@ -364,7 +364,7 @@ itime = 1
     call demog_init()
     !
     ! Allocate arrays of disease "disID" (SEIAR)
-    call grid_dis(disID,nxy,S,E,I,A,A_old,R,EIR,imm,hbr)
+    call grid_dis(disID,nxy,S,E,I,A,A_old,R,EIR,imm,imm_par,hbr)
     !
   end if
   !
@@ -518,12 +518,19 @@ if (spin_up==1) then
   !
   in_spinup = .true. ! Selects the spin-up rate regime (see demog_rates_today)
   SU_conv=.false.
-  SU_tol=0.015
+  ! Tolerances: relative change from one spin-up year to the next (DI_relative)
+  SU_tol=0.015     ! Vector density (ecology)
+  SU_tol_imm=0.005 ! Both immunities: 0.5 %. An absolute tolerance passes too early when
+                   ! an immunity builds up slowly from its initial value
 
   allocate(SU_old(nxy))
   allocate(SU_new(nxy))
+  allocate(SU_par_old(nxy))
+  allocate(SU_par_new(nxy))
   SU_old(:) = 0.
   SU_new(:) = 0.
+  SU_par_old(:) = 0.
+  SU_par_new(:) = 0.
   ispinup = 0
   !
   print '("Starting Spin-up")'
@@ -535,12 +542,14 @@ if (spin_up==1) then
 
   ! Hard cap on the convergence loop. Demographics now run during spin-up, so
   ! the year-to-year noise floor in mean immunity is higher (births and deaths
-  ! in cells holding only a handful of agents); if that noise exceeds SU_tol
+  ! in cells holding only a handful of agents); if that noise exceeds SU_tol_imm
   ! this loop would otherwise never terminate.
   do while ((.not. SU_conv) .and. (ispinup < max_spinup_years))
     !
     SU_old(:) = SU_new(:)
     SU_new(:) = 0.
+    SU_par_old(:) = SU_par_new(:)
+    SU_par_new(:) = 0.
     !
     spin_up_loop: do itime=1,365
     !
@@ -553,12 +562,18 @@ if (spin_up==1) then
       !
 #ifdef COUPLED
       if (ecology) then
-        SU_new(:) = SU_new(:) + zvect_density(:)   ! Adult vector density
+        ! If running on vector mode the spin-up convergence
+        ! is based on the female adult vector density (V)
+        SU_new(:) = SU_new(:) + zvect_density(:)
       else
-        SU_new(:) = SU_new(:) + imm(:)
+        ! Otherwise we use both the clinical and the anti-parasite
+        ! immunity: spin-up ends when both have converged
+        SU_new(:)     = SU_new(:)     + imm(:)
+        SU_par_new(:) = SU_par_new(:) + imm_par(:)
       end if
 #else
-      SU_new(:) = SU_new(:) + imm(:)
+      SU_new(:)     = SU_new(:)     + imm(:)
+      SU_par_new(:) = SU_par_new(:) + imm_par(:)
 #endif
       !SU_new(:) = imm(:)
       !
@@ -569,18 +584,23 @@ if (spin_up==1) then
     !
     end do spin_up_loop
     !
-    SU_new(:) = SU_new(:)/365
+    SU_new(:)     = SU_new(:)/365
+    SU_par_new(:) = SU_par_new(:)/365
     !
     ! Convergence to equilibrium by Direct Integration (SI) --> To Do: Implement Anderson Acceleration (AA) and select method from flag
-    ! For the vectors (ecology only), by their relative change
+    ! by the relative change of the vectors (ecology only) or of both immunities, which must converge in the same year
 #ifdef COUPLED
     if (ecology) then
       call DI_relative(SU_new,SU_old,SU_tol,SU_conv)
     else
-      call DI(SU_new,SU_old,SU_tol,SU_conv)
+      call DI_relative(SU_new,SU_old,SU_tol_imm,SU_conv)
+      call DI_relative(SU_par_new,SU_par_old,SU_tol_imm,SU_conv_par)
+      SU_conv = SU_conv .and. SU_conv_par
     end if
 #else
-    call DI(SU_new,SU_old,SU_tol,SU_conv)
+    call DI_relative(SU_new,SU_old,SU_tol_imm,SU_conv)
+    call DI_relative(SU_par_new,SU_par_old,SU_tol_imm,SU_conv_par)
+    SU_conv = SU_conv .and. SU_conv_par
 #endif
     ispinup = ispinup + 1
     !
@@ -588,7 +608,7 @@ if (spin_up==1) then
   !
   if (.not. SU_conv) then
       print *, 'Warning: spin-up hit max_spinup_years =', max_spinup_years, &
-               '; did not converge to SU_tol =', SU_tol
+               '; did not converge to SU_tol (vectors), SU_tol_imm (immunity) =', SU_tol, SU_tol_imm
   end if
   !
   in_spinup = .false. ! Real simulation starts fresh: the real b(t)/mu(a,t) apply below
@@ -615,6 +635,8 @@ if (spin_up==1) then
   !
   deallocate(SU_new)
   deallocate(SU_old)
+  deallocate(SU_par_new)
+  deallocate(SU_par_old)
   !
   ! CPU stats
   call cpu_time(t_spin)
