@@ -278,9 +278,30 @@ parameters:
     max: 0.518
     curated: true
     info: Probability that a bite of an infective mosquito infects a human (mosquito to human). The daily infection probability
-      of an agent is 1 - exp(-w EIR P_v0), with w its exposure to bites and EIR the daily entomological inoculation rate.
+      of an agent is 1 - exp(-psi w EIR P_v0), with psi its exposure to bites at its age (psi_0, k_psi), w its own attractiveness and EIR
+      the daily entomological inoculation rate of an adult.
       Ermert et al. (2011) give 0.3.
     source: Ermert et al. (2011); mo_agents.f90
+  psi_0:
+    group: Human
+    section: Transmission to humans
+    value: 1.0
+    min: 0.0
+    max: 1.0
+    curated: true
+    info: 'Exposure to bites at birth, relative to an adult; 1 means no age dependence. The exposure rises with age as
+      psi = 1 + (psi_0 - 1) exp(-age/k_psi). Griffin et al. (2014) use 0.15.'
+    source: age_exposure in mo_agents.f90
+  k_psi:
+    group: Human
+    section: Transmission to humans
+    value: 8.0
+    min: 1.0
+    max: 20.0
+    curated: true
+    info: 'E-folding age, in years, of the rise of the exposure to bites from psi_0 at birth to that of an adult. No effect if
+      psi_0 is 1. Griffin et al. (2014) use 8.'
+    source: age_exposure in mo_agents.f90
   P_max:
     group: Vector
     section: Transmission

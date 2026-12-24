@@ -202,7 +202,7 @@ MODULE mo_namelist
                              growth_ratio_ceiling,                                       & ! agent-slot capacity ceiling (nagent_max = ceiling(nagent*growth_ratio_ceiling))
                              m_long, m_short, D_grav, D_pop, H_0,                        & ! mobility params gravity model
                              B_0, fS_0, fI_0, fA_0, fR_0,                                & ! initial conditions
-                             K_h, b_rate, P_v0, k_NB, P_h0, P_max,                       & ! Vector-human transmission params
+                             K_h, b_rate, P_v0, k_NB, P_h0, P_max, psi_0, k_psi,         & ! Vector-human transmission params
                              interv_factor, interv_beta, interv_theta,                   & ! Intervention multiplier + spatial gradient
                              wurbn_ratio,                                                & ! "Urban" fraction
                              wperm_ratio, wperm_default,                                 & ! Permanent fraction
