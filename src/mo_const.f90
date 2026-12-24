@@ -107,6 +107,7 @@ MODULE mo_const
 
     real, allocatable :: SU_new(:) ! (nxy) Array with year average to test convergence
     real, allocatable :: SU_old(:) ! (nxy) Array with year average to test convergence
+    real, allocatable :: SU_ref(:) ! (nxy) SU_new of the first spin-up year
     real, allocatable :: SU_par_new(:) ! (nxy) Same as SU_new, for the anti-parasite immunity
     real, allocatable :: SU_par_old(:) ! (nxy) Same as SU_old, for the anti-parasite immunity
     logical :: SU_conv ! Convergence flag

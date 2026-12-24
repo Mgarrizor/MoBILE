@@ -326,8 +326,8 @@ listed above the switches with the objectives that need them (in red if not tick
 
 | Group | Outputs (flag of `&OUTPUT`) |
 |---|---|
-| Human | Population density (`out_pop`), Age structure (`out_age`), Agents per cell (`out_N`), Humans per agent (`out_HA`), Susceptible (`out_S`), Exposed (`out_E`), Symptomatic (`out_I`), New symptomatic cases (`out_I_new`), Asymptomatic (`out_A`), Recovered (`out_R`), Entomological inoculation rate (`out_EIR`), Probability of an infective bite (`out_P1`), Human biting rate (`out_hbr`), Immunity (`out_imm`) |
-| Human, by age (one field per age band) | Symptomatic (`out_Ia`), New symptomatic cases (`out_Ia_new`), Asymptomatic (`out_Aa`), Immunity (`out_imm_a`), Agents (`out_N_a`) |
+| Human | Population density (`out_pop`), Age structure (`out_age`), Agents per cell (`out_N`), Humans per agent (`out_HA`), Susceptible (`out_S`), Exposed (`out_E`), Symptomatic (`out_I`), New symptomatic cases (`out_I_new`), Asymptomatic (`out_A`), Recovered (`out_R`), Entomological inoculation rate (`out_EIR`), Probability of an infective bite (`out_P1`), Human biting rate (`out_hbr`), Clinical immunity (`out_imm`), Anti-parasite immunity (`out_imm_par`) |
+| Human, by age (one field per age band) | Symptomatic (`out_Ia`), New symptomatic cases (`out_Ia_new`), Asymptomatic (`out_Aa`), Clinical immunity (`out_imm_a`), Agents (`out_N_a`) |
 | Vector | Vector density (`out_vect`), Infective vector density (`out_vecinfc`), Larval density (`out_larv`) |
 | Hydro | Pond fraction (`out_wpond`), Permanent water fraction (`out_wperm`), Urban water fraction (`out_wurbn`) |
 

@@ -332,6 +332,7 @@ itime = 1
     out_t2m  =.false.   ! Temperature is not a forcing field in the cholera model
     out_EIR  =.false.   ! There is no EIR
     out_imm  =.false.   ! There is no immunity dynamics
+    out_imm_par=.false. ! idem
     out_hbr  =.false.   ! There are no vectors
 #endif
 !=======!
@@ -343,7 +344,7 @@ itime = 1
     out_Q = .false. ; out_D = .false. ; out_age = .false. ; out_N = .false. ; out_HA = .false. ; out_N_a = .false.
     out_S = .false. ; out_E = .false. ; out_I = .false. ; out_Ia = .false. ; out_I_new = .false. ; out_Ia_new = .false.
     out_A = .false. ; out_Aa = .false. ; out_R = .false. ; out_B = .false. ; out_F = .false.
-    out_EIR = .false. ; out_P1 = .false. ; out_imm = .false. ; out_imm_a = .false. ; out_hbr = .false.
+    out_EIR = .false. ; out_P1 = .false. ; out_imm = .false. ; out_imm_a = .false. ; out_imm_par = .false. ; out_hbr = .false.
 #ifdef COUPLED
     out_vecinfc = .false.   ! Infective vectors: with no people only VECTRI's residual seed (safe_diag), not an output
 #endif
@@ -518,9 +519,9 @@ if (spin_up==1) then
   !
   in_spinup = .true. ! Selects the spin-up rate regime (see demog_rates_today)
   SU_conv=.false.
-  ! Tolerances: relative change from one spin-up year to the next (DI_relative)
-  SU_tol=0.015     ! Vector density (ecology)
-  SU_tol_imm=0.005 ! Both immunities: 0.5 %. An absolute tolerance passes too early when
+  ! Tolerances: relative change from one spin-up year to the next
+  SU_tol=0.015     ! Vector density (ecology), cell by cell (DI_relative)
+  SU_tol_imm=0.005 ! Both immunities, by groups of cells (DI_groups): 0.5 %. An absolute tolerance passes too early when
                    ! an immunity builds up slowly from its initial value
 
   allocate(SU_old(nxy))
@@ -586,6 +587,7 @@ if (spin_up==1) then
     !
     SU_new(:)     = SU_new(:)/365
     SU_par_new(:) = SU_par_new(:)/365
+    if (ispinup == 0) SU_ref = SU_new ! First year: sets the groups of cells of DI_groups
     !
     ! Convergence to equilibrium by Direct Integration (SI) --> To Do: Implement Anderson Acceleration (AA) and select method from flag
     ! by the relative change of the vectors (ecology only) or of both immunities, which must converge in the same year
@@ -593,13 +595,13 @@ if (spin_up==1) then
     if (ecology) then
       call DI_relative(SU_new,SU_old,SU_tol,SU_conv)
     else
-      call DI_relative(SU_new,SU_old,SU_tol_imm,SU_conv)
-      call DI_relative(SU_par_new,SU_par_old,SU_tol_imm,SU_conv_par)
+      call DI_groups(SU_new,SU_old,SU_ref,npeop,SU_tol_imm,SU_conv)
+      call DI_groups(SU_par_new,SU_par_old,SU_ref,npeop,SU_tol_imm,SU_conv_par)
       SU_conv = SU_conv .and. SU_conv_par
     end if
 #else
-    call DI_relative(SU_new,SU_old,SU_tol_imm,SU_conv)
-    call DI_relative(SU_par_new,SU_par_old,SU_tol_imm,SU_conv_par)
+    call DI_groups(SU_new,SU_old,SU_ref,npeop,SU_tol_imm,SU_conv)
+    call DI_groups(SU_par_new,SU_par_old,SU_ref,npeop,SU_tol_imm,SU_conv_par)
     SU_conv = SU_conv .and. SU_conv_par
 #endif
     ispinup = ispinup + 1
@@ -637,6 +639,7 @@ if (spin_up==1) then
   deallocate(SU_old)
   deallocate(SU_par_new)
   deallocate(SU_par_old)
+  deallocate(SU_ref)
   !
   ! CPU stats
   call cpu_time(t_spin)

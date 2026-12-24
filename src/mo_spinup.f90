@@ -146,6 +146,57 @@ subroutine DI_relative(x_new,x_old,tol_SU,conv)
 
 end subroutine DI_relative
 
+
+subroutine DI_groups(x_new,x_old,x_ref,n_ag,tol_SU,conv)
+    ! Convergence of a spin-up year for fields carried by the agents (the immunities):
+    !
+    !   eps = sum_k N_k*|dx_k| / sum_k N_k*x_k  <=  tol_SU (e.g. 0.005, 0.5 %)
+    !
+    ! N_k: agents in group k; x_k, dx_k: mean of the field over them and its change since the year before.
+    ! I.e. the absolute change averaged over the groups, weighted by their agents, relative to the mean field.
+    !
+    ! The groups gather cells of similar transmission: equal intervals of x_ref, the clinical immunity of the
+    ! first spin-up year. Why groups:
+    ! - Cell by cell (DI_relative), the noise of cells with few agents adds up and the tolerance is rarely met
+    ! - Over the whole map, cells where the field rises would cancel out others where it falls
+
+    implicit none
+
+    integer, parameter :: ngroups = 5
+    real, intent(in) :: x_new(:)    ! Field averaged over the spin-up year, per cell
+    real, intent(in) :: x_old(:)    ! The same, the year before
+    real, intent(in) :: x_ref(:)    ! Field that sets the groups
+    integer, intent(in) :: n_ag(:)  ! Agents per cell
+    real, intent(in) :: tol_SU      ! Tolerance of convergence (a share of the mean)
+    logical, intent(out) :: conv    ! Convergence boolean
+
+    ! Local use only
+    real :: eps_SU             ! Relative change of the year
+    real :: dx(ngroups), total ! N_k*dx_k of each group, and sum_k N_k*x_k
+    real :: lo, width
+    integer :: i, k
+
+    lo = minval(x_ref(:), mask=n_ag(:)>0)
+    width = (maxval(x_ref(:), mask=n_ag(:)>0) - lo)/ngroups
+    dx(:) = 0.
+    do i = 1, size(x_new)
+        if (n_ag(i) == 0) cycle
+        k = 1
+        if (width > 0.) k = max(min(int((x_ref(i) - lo)/width) + 1, ngroups), 1)
+        dx(k) = dx(k) + n_ag(i)*(x_new(i) - x_old(i))
+    end do
+    total = sum(n_ag(:)*x_new(:))
+    if (.not. (total > 0.)) then
+        print *, 'Cannot compute the relative change during spin-up: the field is zero everywhere --> Exit'
+        ERROR STOP
+    end if
+    eps_SU = sum(abs(dx(:)))/total
+    WRITE(*,'(1a1,A20,F6.4,A5,F6.4)', advance='no') char(13),'Spin-up convergence ',eps_SU,' <=? ',tol_SU
+    print *, total/sum(n_ag(:)), sum(n_ag(:)*x_old(:))/sum(n_ag(:))
+    conv = (eps_SU <= tol_SU)
+
+end subroutine DI_groups
+
 ! Anderson acceleration method
 subroutine AA()
     ! https://www.youtube.com/watch?v=fU_Ey5haF_M 

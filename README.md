@@ -83,7 +83,7 @@ You can now launch the test run as
 This is one simulated year over a 140 × 100 grid with 10⁶ agents, preceded by an automatic spin-up. It takes roughly a minute on four threads and writes `example/example.nc` (~430 MB) plus `example/example.info` recording the commit it was run from.
 
 Output is grouped netCDF hierarchies: `Human` (prevalence `I`, incident cases `Inew`, entomological
-inoculation rate `EIR`, immunity `imm`, agents per cell `Nagent`, humans per agent `HA`),
+inoculation rate `EIR`, clinical and anti-parasite immunity `imm_clin` and `imm_par`, agents per cell `Nagent`, humans per agent `HA`),
 plus `Vector`, `Hydro` and `Climate`.
 
 > [!NOTE]

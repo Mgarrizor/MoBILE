@@ -429,7 +429,7 @@ USE, INTRINSIC :: ISO_C_BINDING
                                people(indx)%health_status%malaria_status%infc_dur=iip
                                !
                            else if (stat_health == 3) then !(Symptomatic)
-                               ! Log-normally distributed times - function of imm
+                               ! Log-normally distributed times - function of the anti-parasite immunity (imm_p)
                                people(indx)%health_status%malaria_status%infc_dur=tau_log(people(indx)%health_status%malaria_status%imm_par,d_mu,mu_1,d_sig,sig_1)
                                !
                            else if (stat_health == 4) then !(Symptomatic)
@@ -440,7 +440,7 @@ USE, INTRINSIC :: ISO_C_BINDING
                                     people(indx)%health_status%malaria_status%infc_dur=tau_chr
                                     !
                                else 
-                                    ! Log-normally distributed times - function of imm
+                                    ! Log-normally distributed times - function of the anti-parasite immunity (imm_p)
                                     people(indx)%health_status%malaria_status%infc_dur=tau_log(people(indx)%health_status%malaria_status%imm_par,d_mu,mu_1,d_sig,sig_1)
                                     !
                                 end if
@@ -2126,7 +2126,7 @@ USE, INTRINSIC :: ISO_C_BINDING
             ! Anti-parasite
             people(iagent)%health_status%malaria_status%imm_par = min(people(iagent)%health_status%malaria_status%imm_par + dimmunity(people(iagent)%health_status%malaria_status%imm_par,e_0_par,e1_par,e2_par,A1_par), 1.)
             !
-            ! Transition to symptomatic with probability prob_symp() if maternal immunity 
+            ! Transition to symptomatic with probability prob_symp() if no maternal immunity 
             if ((generate_random() < prob_symp_sig(people(iagent)%health_status%malaria_status%imm,alph_max,age_alph_min(people(iagent)%agent_ID%age,alph_min,alph_a,k_alph), &
                                                                                                              age_i_star(people(iagent)%agent_ID%age,i_star_a,i_star_c,k_star),&
                                                                                                              age_m_slope(people(iagent)%agent_ID%age,m_a,m_c,k_m))) & 
@@ -2144,7 +2144,7 @@ USE, INTRINSIC :: ISO_C_BINDING
                 ! Clinical cases broken down by age
                 Iage_stat_ptr(8,min(floor(people(iagent)%agent_ID%age+1),79))%arr_p_priv(j,ithread) = &
                 Iage_stat_ptr(8,min(floor(people(iagent)%agent_ID%age+1),79))%arr_p_priv(j,ithread) + 1.
-                ! Log-normally distributed times - function of imm
+                ! Log-normally distributed times - function of the anti-parasite immunity (imm_p)
                 people(iagent)%health_status%malaria_status%infc_dur=tau_log(people(iagent)%health_status%malaria_status%imm_par,d_mu,mu_1,d_sig,sig_1)
                 !
             else ! Otherwise asymptomatic 
@@ -2154,7 +2154,7 @@ USE, INTRINSIC :: ISO_C_BINDING
                 if (generate_random() < fA_chr) then 
                
                     people(iagent)%health_status%malaria_status%infc_dur=tau_chr 
-                ! Otherwise log-normally distributed times - function of imm
+                ! Otherwise log-normally distributed times - function of the anti-parasite immunity (imm_p)
                 else 
                     !
                     people(iagent)%health_status%malaria_status%infc_dur=tau_log(people(iagent)%health_status%malaria_status%imm_par,d_mu,mu_1,d_sig,sig_1)
