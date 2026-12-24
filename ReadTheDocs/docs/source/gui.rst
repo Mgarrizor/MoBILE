@@ -393,10 +393,12 @@ above the switches with the objectives that need them (in red if not ticked).
 |                                        | Exposed (``out_E``), Symptomatic (``out_I``), New symptomatic cases         |
 |                                        | (``out_I_new``), Asymptomatic (``out_A``), Recovered (``out_R``),           |
 |                                        | Entomological inoculation rate (``out_EIR``), Probability of an infective   |
-|                                        | bite (``out_P1``), Human biting rate (``out_hbr``), Immunity (``out_imm``)  |
+|                                        | bite (``out_P1``), Human biting rate (``out_hbr``), Clinical immunity       |
+|                                        | (``out_imm``), Anti-parasite immunity (``out_imm_par``)                     |
 +----------------------------------------+-----------------------------------------------------------------------------+
 | Human, by age (one field per age band) | Symptomatic (``out_Ia``), New symptomatic cases (``out_Ia_new``),           |
-|                                        | Asymptomatic (``out_Aa``), Immunity (``out_imm_a``), Agents (``out_N_a``)   |
+|                                        | Asymptomatic (``out_Aa``), Clinical immunity (``out_imm_a``), Agents        |
+|                                        | (``out_N_a``)                                                               |
 +----------------------------------------+-----------------------------------------------------------------------------+
 | Vector                                 | Vector density (``out_vect``), Infective vector density (``out_vecinfc``),  |
 |                                        | Larval density (``out_larv``)                                               |

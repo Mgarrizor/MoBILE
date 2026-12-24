@@ -46,13 +46,14 @@ OUTPUT_FLAGS = {
         ("out_EIR", "Entomological inoculation rate", True),
         ("out_P1", "Probability of an infective bite", True),
         ("out_hbr", "Human biting rate", False),
-        ("out_imm", "Immunity", True),
+        ("out_imm", "Clinical immunity", True),
+        ("out_imm_par", "Anti-parasite immunity", True),
     ],
     "Human, by age (one field per age band, large output)": [
         ("out_Ia", "Symptomatic", False),
         ("out_Ia_new", "New symptomatic cases", False),
         ("out_Aa", "Asymptomatic", False),
-        ("out_imm_a", "Immunity", False),
+        ("out_imm_a", "Clinical immunity", False),
         ("out_N_a", "Agents", False),
     ],
     "Vector": [
@@ -75,6 +76,7 @@ VARIABLE_FLAGS = {
     "I": ("out_I",), "I_bulk": ("out_I", "out_Ia"), "Inew": ("out_I_new",), "Inew_bulk": ("out_I_new", "out_Ia_new"),
     "A": ("out_A",), "A_bulk": ("out_A", "out_Aa"), "R": ("out_R",), "EIR": ("out_EIR",), "P1": ("out_P1",),
     "hbr": ("out_hbr",), "imm": ("out_imm",), "imm_bulk": ("out_imm", "out_imm_a"), "V": ("out_vect",),
+    "imm_clin": ("out_imm",), "imm_clin_bulk": ("out_imm", "out_imm_a"), "imm_par": ("out_imm_par",),
     "Vinf": ("out_vecinfc",), "L": ("out_larv",), "wpond": ("out_wpond",), "wperm": ("out_wperm",), "wurbn": ("out_wurbn",),
     "rain": (), "t2m": (),  # Always written
 }

@@ -18,12 +18,13 @@ out_R=.false.,       ! Recovered
 out_EIR=.true.,      ! Entomological inoculation rate
 out_P1=.true.,       ! Probability of at least one infective bite per day
 out_hbr=.false.,     ! Human biting rate
-out_imm=.true.,      ! Immunity
+out_imm=.true.,      ! Clinical immunity
+out_imm_par=.true.,  ! Anti-parasite immunity
 ! 3D (x,y,t) fields: disaggregated by age (one field per age band, large output)
 out_Ia=.false.,      ! Symptomatic
 out_Ia_new=.false.,  ! New symptomatic cases
 out_Aa=.false.,      ! Asymptomatic
-out_imm_a=.false.,   ! Immunity
+out_imm_a=.false.,   ! Clinical immunity
 out_N_a=.false.,     ! Agents
 ! 3D (x,y,t) fields: vectors and water
 out_vect=.true.,     ! Vector density

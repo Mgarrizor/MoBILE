@@ -177,7 +177,7 @@ class TestConfig(unittest.TestCase):
         self.assertTrue({"e_0", "alph_min", "b_rate", "growth_ratio_ceiling"} <= const)
         self.assertNotIn("iip", const)
         output = namelist_names(MOBILE, "OUTPUT")
-        self.assertEqual(len(output), 25)
+        self.assertEqual(len(output), 26)
         self.assertTrue({"out_EIR", "out_wperm"} <= output)
         self.assertNotIn("out_rain", output)
 
@@ -208,7 +208,7 @@ class TestConfig(unittest.TestCase):
             spec = parameters[name]
             self.assertTrue(spec["min"] <= slider_start(name) <= spec["max"], f"{name}: starts outside its range")
             self.assertAlmostEqual(to_shown(name, to_model(name, slider_start(name))), slider_start(name), msg=name)
-        self.assertEqual(len(shown_parameters()), 59)
+        self.assertEqual(len(shown_parameters()), 66)
 
     def test_parameter_file_matches_the_source(self):
         malaria, cholera = fortran_defaults(MOBILE), fortran_defaults(MOBILE, "cholera")

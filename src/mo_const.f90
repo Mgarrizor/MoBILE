@@ -107,8 +107,13 @@ MODULE mo_const
 
     real, allocatable :: SU_new(:) ! (nxy) Array with year average to test convergence
     real, allocatable :: SU_old(:) ! (nxy) Array with year average to test convergence
+    real, allocatable :: SU_ref(:) ! (nxy) SU_new of the first spin-up year
+    real, allocatable :: SU_par_new(:) ! (nxy) Same as SU_new, for the anti-parasite immunity
+    real, allocatable :: SU_par_old(:) ! (nxy) Same as SU_old, for the anti-parasite immunity
     logical :: SU_conv ! Convergence flag
-    real :: SU_tol     ! Tolerance for convergence
+    logical :: SU_conv_par ! Convergence flag of the anti-parasite immunity
+    real :: SU_tol     ! Tolerance for convergence (vector density)
+    real :: SU_tol_imm ! Tolerance for convergence (clinical and anti-parasite immunity)
   !  real :: SU_old     ! 
 
     !********** Grid *****************************
@@ -261,12 +266,13 @@ MODULE mo_const
 
     !--- Malaria ---
 
-    real, allocatable :: EIR(:)   ! 1D long array for Entomological Inoculation Rate
-    real, allocatable :: hbr(:)   ! 1D long array for Human Biting Rate
-    real, allocatable :: imm(:)   ! 1D long array for Endemicity level / Immunity
-    ! Per-thread staging (nxy, nthreads) for EIR/hbr/imm -- same pattern as arr_p_priv above
-    real, allocatable :: EIR_priv(:,:), hbr_priv(:,:), imm_priv(:,:)
-    ! Cell-mean of the per-agent infection probability P_1 = 1-exp(-w_NB*lambda_1*P_v0).
+    real, allocatable :: EIR(:)     ! 1D long array for Entomological Inoculation Rate
+    real, allocatable :: hbr(:)     ! 1D long array for Human Biting Rate
+    real, allocatable :: imm(:)     ! 1D long array for Acquired Clinical Immunity
+    real, allocatable :: imm_par(:) ! 1D long array for Acquired Anti-parasite Immunity
+    ! Per-thread staging (nxy, nthreads) for EIR/hbr/imm/imm_par -- same pattern as arr_p_priv above
+    real, allocatable :: EIR_priv(:,:), hbr_priv(:,:), imm_priv(:,:), imm_par_priv(:,:)
+    ! NOTE: the cell mean of the per-agent infection probability is P_1 = 1-exp(-w_NB*lambda_1*P_v0).
     ! EIR is a rate and can grow without bound; P_1 saturates at 1, so it is the
     ! quantity that shows where transmission is actually limited.
     real, allocatable :: P1(:), P1_priv(:,:)
@@ -280,7 +286,6 @@ MODULE mo_const
 
     real :: K_h                         ! 
     real :: k_NB                        ! Negative Binomial dispersion coefficient
-    !real :: srho
 
     integer :: iip 
     real :: bite_night, bite_day        ! 
@@ -301,7 +306,9 @@ MODULE mo_const
 
     real :: b_rate                      ! Mosquito biting rate (bites/mosquito/day)
 
-    real :: e_0, e1, e2, A1, e_th, mat_rate ! Immunity - immunity acquisition parametrization
+    real :: mat_rate                        ! Immunity - loss rate of maternal immunity 
+    real :: e_0, e1, e2, A1, e_th           ! Immunity - clinical immunity acquisition parametrization
+    real :: e_0_par, e1_par, e2_par, A1_par ! Immunity - anti-parasite immunity acquisition parametrization
     real :: d_sig,d_mu,sig_1,mu_1           ! Immunity - clearance times parametrization
     real :: fA_chr                          ! Fraction of chronic asymptomatics
     integer :: tau_chr                      ! Duration of chronic parasitaemia
@@ -315,8 +322,9 @@ MODULE mo_const
     ! Sigmoidal curve param ~ inflection point
     real :: i_star_a, i_star_c, k_star
 
-
-    real :: d_c, d_a, k_e              ! 
+    ! Half-life schemes for immunity waning
+    real :: d_c, d_a, k_e              ! Clinical
+    real :: d_c_par, d_a_par, k_e_par  ! Anti-parasite
 
     !--- VECTRI/Malaria ---
     ! mo_vectri.f90
@@ -466,47 +474,85 @@ MODULE mo_const
         b_rate = 0.5          ! 20 [bites/person/day] - mean of 1.6 bites/person/hour from 18:00 - 6:30 (~ 1.6*12.5=20) Nzioki et al. 2023 [DOI:]
         K_h = 0.0003          ! Free (tuning) parameter
         k_NB = 2.5            ! Guelbéogo et al. 2018 [DOI: https://doi.org/10.7554/eLife.32625]
-      !  srho = 1.0
+      
+        ! Background human mortality rate [day^-1] [ref] 
+        ! mu  = 1./(61.*365) ! example case for 61 years of age
+        ! mu  = 0.0416/365.  ! Exponential fit to Senegal's 2000 WorldPop age structure
+        ! mu  = 0.0354/365.  ! Exponential fit to Senegal's 2020 WorldPop age structure
+        mu = 0.0291/365.     ! Exponential fit to Ghana's 2020 WorldPop age structure
+        !-- Clinical immunity scheme --!
+        ! Base increase in endemicity level [per infectious bite]    
+        e_0    = 0.1970 ! (Garrido-Zornoza 2026) calibrated, Dielmo (Senegal)
+        ! e-folding factor in boosted maternal/naive immunity acquisition (fast) 
+        e1     = 0.2393 ! (Garrido-Zornoza 2026) calibrated, Dielmo (Senegal)
+        ! e-folding factor in gradual immunity acquisition (slow) 
+        e2     = 1.7276 ! (Garrido-Zornoza 2026) calibrated, Dielmo (Senegal)
+        ! Coefficient weighting each time scale 
+        A1     = 0.9894 ! (Garrido-Zornoza 2026) calibrated, Dielmo (Senegal)
+        ! Threshold endemicity level value for R --> S transition 
+        e_th   = 0.001  ! [unidentified]
+        
+        !-- Anti-parasite immunity scheme --!
+        e_0_par = e_0*0.8 ! [unidentified]
+        e1_par  = e1*0.8  ! [unidentified]
+        e2_par  = e2*0.8  ! [unidentified]
+        A1_par  = A1      ! [unidentified]
 
-        ! mu  = 1./(61.*365)    ! Background human mortality rate [day^-1] [ref] 
-      !  mu  = 0.0416/365.   ! Birth and mortality rate - Exponential fit to Senegal's 2000 WorldPop age structure
-      !  mu  = 0.0354/365.  ! Birth and mortality rate - Exponential fit to Senegal's 2020 WorldPop age structure
-        mu = 0.0291/365.    ! Birth and mortality rate - Exponential fit to Ghana's 2020 WorldPop age structure
-        !-- Immunity scheme --!
-        e_0    = 0.1970 ! (calibrated, Senegal)
-        !e_0    = 0.09     ! Base increase in endemicity level [per infectious bite]                  [x]
-        e1     = 0.2393  ! e-folding factor in boosted maternal/naive immunity acquisition (fast) (calibrated, Senegal)
-        e2     = 1.7276    ! e-folding factor in gradual immunity acquisition (slow) (calibrated, Senegal)
-        A1     = 0.9894  ! Coefficient weighting each time scale (calibrated, Senegal)
-        e_th   = 0.001    ! Threshold endemicity level value for R --> S transition                  [x]
- 
         mat_rate = log(2.)/(6.*30)  ! Loss rate of maternal immunity = ln(2)/(Half-life of maternal immunity) [day^-1] (~ 6 months)
                                   !
                                   ! 3-9 months Gupta 1999 [DOI:]
                                   ! 3   months Ghani 2009 [DOI:]
         !-------------------------!
         ! Immunity waning scheme  !
+        !-------------------------!
+        ! The scheme is shared by both
+        ! - Clinical immunity
+        ! - Anti-parasite immunity
         !
-        ! t_e(1/2): Half-life of clinical immunity
+        ! t_e(1/2): Half-life of clinical/anti-parasite immunity
+        ! Some models have an all-age value, fitted to data, e.g.,
         ! ln(2)/(t_e(1/2))  = 5   [yr] Filipe 2007 [DOI:]
-        !                   = 6.9 [yr] Ghani  2009  [DOI:]
+        !                   = 6.9 [yr] Ghani  2009 [DOI:]
         !
-        ! Scheme: t_e(1/2) = t_c(1/2) + (t_a(1/2) - t_c(1/2))*(1-e(-a/k_e))
+        ! In-house scheme is a function of age, where
+        ! the time scale switches from t_c (child's waning)
+        ! to t_a (adult's waning) an e-folding age "k_e".
+        !
+        !  --> t_e(1/2) = t_c(1/2) + (t_a(1/2) - t_c(1/2))*(1-e(-a/k_e))
+        ! Clinical
         d_c = 200.                ! t_c(1/2)
         d_a = 10.*365             ! t_a(1/2)
-        k_e = 15.                 ! k_e: e-folding age for maturation of immunity half-life
+        k_e = 15.                 ! k_e: e-folding age for maturation of immunity's half-life
+        !
+        ! Anti-parasite 
+        d_c_par = 200.            
+        d_a_par = 10.*365
+        k_e_par = 15.
         !-------------------------!
         ! Clearance time scheme   !
-                                  ! The reported mean and std are those of the corresponding normal distribution.
-        d_mu    = -3.54           ! mu_1 = 5.2  (MT (PfPR ~ 0 %) [Sama et al. 2006a]), mu_2 = 1.66 (Ghana (PfPR ~ 75%) [Bretscher et al. 2011])
-        d_sig   =  0.47           ! sig1 = 0.73 (MT (PfPR ~ 0 %) [Sama et al. 2006a]), sig2 = 1.20 (Ghana (PfPR ~ 75%) [Bretscher et al. 2011])
+        !-------------------------!
+        ! - Parameters for the log-Normal distributions
+        ! - Fixed (not subject to calibration)
+        ! - The reported mean and std are those of the corresponding normal distributions.                          
+        ! %
+        ! i_par = 0 case:
+        ! Sama et al. 2006a       - Fitted from the Malaria Therapy data set - USA (PfPR ~ 0 %) 
+        ! [DOI:]                    (mu_1 = 5.2,  sig1 = 0.73)
+        ! %                          
+        ! i_par = 1 case:
+        ! Bretscher et al. 2011   - Fitted from an endemic setting - Ghana (PfPR ~ 75%)
+        ! [DOI:]                          (mu_2 = 1.66, sig2 = 1.20)
+        ! %
+        d_mu    = -3.54           ! mu_2 - mu_1  
+        d_sig   =  0.47           ! sig_2 - sig_1
         sig_1   =  0.73           ! 
         mu_1    =  5.2            !
         !---------------------------------!
         ! Symptomatic probability scheme  !
+        !---------------------------------!
                           ! These values are only relevant when 
-        fA_chr   = 0.05   ! Fraction of chronic asymptomatics [unkown]
-        tau_chr  = 365.*2    ! Duration of chronic parasitaemia  [unkown]
+        fA_chr   = 0.05   ! Fraction of chronic asymptomatics    [unidentified]
+        tau_chr  = 365.*2 ! Duration of chronic parasitaemia     [unidentified]
                           !
         k_alph   = 7.2476 ! (calibrated, Senegal)
         alph_a   = 0.     ! Adult floor of alph_min: 0 keeps the decay to zero
@@ -528,22 +574,25 @@ MODULE mo_const
 
         ! Sigmoidal curve param ~ inflection point
         i_star_a = 0.15  
-        i_star_c = 0.9868 ! (calibrated, Senegal)
+        i_star_c = 0.9868  ! (calibrated, Senegal)
         k_star   = 15.8706 ! (calibrated, Senegal)
 
-        ! Mobility [non-functional ; wait for funding (Marie-Curie!)]---------------------------------------------------
-
+        !---------------------------------!
+        ! Mobility scheme [not calibrated ; untested ]
+        !---------------------------------!
         m_short=0.    ! Fraction of mobile population making short daily trips (could be an array to account for age, ... but is set to one constant for now)
         m_long =0.    ! Fraction of mobile population starting long overnight trips
-        r_ret  =1./5. ! Rate of long trip return [dayy^-1]
+        r_ret  =1./5. ! Rate of long trip return [day^-1]
         D_grav =2.    ! e-folding distance for gravity model [km] 
 
         ! Idealized world parameters
+        ! Old code [TO BE DELETED]
         D_pop=10   ! e-folding decay for radial city         [km]
         H_0=2000   ! Human population density at city centre [km^2]
 
         ! Default initial conditions ---------------------------------
-        
+        ! Old code [TO BE DELETED] --> the model requires a spin-up
+        !                              to avoid a cold start
         fS_0=1.   ! Susceptible  [fraction]
         fE_0=0.   ! Exposed      [fraction]
         fI_0=0.   ! Symptomatic  [fraction]

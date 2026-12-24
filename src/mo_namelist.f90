@@ -213,8 +213,10 @@ MODULE mo_namelist
                              wpond_evap,                                                 & ! Evaporation from the ponds
                              dgono,dsporo,                                               & !
                              e_0, e1, e2, A1, e_th, mat_rate, rho,                       & ! Immunity scheme
+                             e_0_par, e1_par, e2_par, A1_par,                            & ! Anti-parasite immunity scheme 
                              m_a, m_c, k_m, i_star_a, i_star_c, k_star,                  & ! Symptomatic scheme
-                             d_c, d_a, k_e,                                          & ! 
+                             d_c, d_a, k_e,                                          & ! Half-life clinical
+                             d_c_par, d_a_par, k_e_par,                              & ! Half-life anti-parasite
                              fA_chr, tau_chr,                                        & ! Chronic asymptomatic reservoir
                              rvecsurv, rvecsurv_min,                                 & ! Adult vector survival
                              wurbn_tau, wurbn_sf,                                    & ! Urban water: log(people per km2 / wurbn_tau + 1) x wurbn_sf
@@ -312,7 +314,7 @@ MODULE mo_namelist
             ! Define namelist
             namelist /OUTPUT/ out_pop, out_age, out_N, out_HA, out_S, out_E, out_I, out_Ia, &
                               out_I_new, out_Ia_new, out_A, out_Aa, out_R, out_EIR, out_P1, &
-                              out_hbr, out_imm, out_imm_a, out_N_a
+                              out_hbr, out_imm, out_imm_a, out_imm_par, out_N_a
 #ifdef COUPLED
             namelist /OUTPUT/ out_vect, out_vecinfc, out_larv, out_wpond, out_wurbn, out_wperm
 #endif

@@ -29,14 +29,16 @@ USE, INTRINSIC :: ISO_C_BINDING
     end type cholera
 
     type malaria
-        integer :: status   ! S=1, E= 2, I=3, A=4, R=5 Susceptible-Exposed-Infected-Asymptomatic-Recovered (SEIAR)
+        integer :: status   ! S=1, E= 2, I=3, A=4, R=5 Susceptible-Exposed- Infected (symptomatic)- (infected) Asymptomatic-Recovered (SEIAR)
         ! Default 0: agents_diagnostics sums these on day 0, before transmission first sets them
         real    :: EIR_att = 0.  ! Entomological inoculation rate
-        real    :: P1_att = 0.   ! Probability of receiving at least one infective bite today
+        real    :: P1_att  = 0.  ! Probability of receiving at least one infective bite today
         real    :: hbr_att = 0.  ! Human biting rate
-        real    :: imm      ! Immunity level [0,1]
+        real    :: imm      ! Immunity level [0,1] "i_m"
+        real    :: imm_par  ! Anti-parasite immunity [0,1] "i_p"
         logical :: mat_im   ! Maternal immunity 
-       ! real    :: par_load ! Parasite load [Gametocytes/microLiter] 
+       ! real    :: par_load ! Parasite load [Gametocytes/microLiter] --> Requires Within-host model
+        integer :: sup_dur = -1 ! Days left of incubation of a new infection acquired while asymptomatic (A); -1: none
         integer :: infc_dur ! Infection duration (log-Normal distribution) PfPR ~ 0% (MalariaTheraphy dataset) [ref:m1]
         !                                                                  PfPR ~75% (Ghanaian cohort)         [ref:m2]
     end type malaria
@@ -73,7 +75,7 @@ USE, INTRINSIC :: ISO_C_BINDING
         integer :: sex     ! F/M   [Non-functional]
         integer :: wealth  ! L/M/H [Non-functional]
         real    :: ratio   ! Human to agent ratio of the agent
-        real    :: w_NB    ! Weights of the Heterogeneous Poisson model
+        real    :: w_NB    ! Weights of the Heterogeneous Poisson model --> agent attractiveness to vectors
     end type agentID
 
     type agent
@@ -266,8 +268,9 @@ USE, INTRINSIC :: ISO_C_BINDING
                                 !
                                 if (idis == 1) then
                                     !  
-                                    people(indx)%health_status%malaria_status%imm = 0.5
-                                    people(indx)%health_status%malaria_status%mat_im = .false. ! No agents initialised with maternal immunity (acquired during spin up)
+                                    people(indx)%health_status%malaria_status%imm     = 0.5        ! Initialize clinical immunity 
+                                    people(indx)%health_status%malaria_status%imm_par = 0.5    ! Initialize anti-parasite immunity
+                                    people(indx)%health_status%malaria_status%mat_im  = .false. ! No agents initialised with maternal immunity (acquired during spin up)
                                     !
                                     if (stat_health == 1) then !(Susceptible)
                                         !
@@ -278,8 +281,8 @@ USE, INTRINSIC :: ISO_C_BINDING
                                         people(indx)%health_status%malaria_status%infc_dur=iip
                                         !
                                     else if (stat_health == 3) then !(Symptomatic)
-                                        ! Log-normally distributed times - function of imm
-                                        people(indx)%health_status%malaria_status%infc_dur=tau_log(people(indx)%health_status%malaria_status%imm,d_mu,mu_1,d_sig,sig_1)
+                                        ! Log-normally distributed times - function of the anti-parasite immunity (imm_p)
+                                        people(indx)%health_status%malaria_status%infc_dur=tau_log(people(indx)%health_status%malaria_status%imm_par,d_mu,mu_1,d_sig,sig_1)
                                         !
                                     else if (stat_health == 4) then !(Asymptomatic)
                                         !
@@ -289,8 +292,8 @@ USE, INTRINSIC :: ISO_C_BINDING
                                              people(indx)%health_status%malaria_status%infc_dur=tau_chr
                                              !
                                         else 
-                                             ! Log-normally distributed times - function of imm
-                                             people(indx)%health_status%malaria_status%infc_dur=tau_log(people(indx)%health_status%malaria_status%imm,d_mu,mu_1,d_sig,sig_1)
+                                             ! Log-normally distributed times - function of the anti-parasite immunity (imm_p)
+                                             people(indx)%health_status%malaria_status%infc_dur=tau_log(people(indx)%health_status%malaria_status%imm_par,d_mu,mu_1,d_sig,sig_1)
                                              !
                                          end if
                                     end if
@@ -413,8 +416,9 @@ USE, INTRINSIC :: ISO_C_BINDING
                        if (idis == 1) then
                            !  
                            !  
-                           people(indx)%health_status%malaria_status%imm = 0.5
-                           people(indx)%health_status%malaria_status%mat_im = .false.
+                           people(indx)%health_status%malaria_status%imm      = 0.5     ! initialize clinical immunity
+                           people(indx)%health_status%malaria_status%imm_par  = 0.5     ! initialize anti-parasite immunity
+                           people(indx)%health_status%malaria_status%mat_im   = .false. ! initialize maternal immunity
                            !
                            if (stat_health == 1) then !(Susceptible)
                                !
@@ -425,8 +429,8 @@ USE, INTRINSIC :: ISO_C_BINDING
                                people(indx)%health_status%malaria_status%infc_dur=iip
                                !
                            else if (stat_health == 3) then !(Symptomatic)
-                               ! Log-normally distributed times - function of imm
-                               people(indx)%health_status%malaria_status%infc_dur=tau_log(people(indx)%health_status%malaria_status%imm,d_mu,mu_1,d_sig,sig_1)
+                               ! Log-normally distributed times - function of the anti-parasite immunity (imm_p)
+                               people(indx)%health_status%malaria_status%infc_dur=tau_log(people(indx)%health_status%malaria_status%imm_par,d_mu,mu_1,d_sig,sig_1)
                                !
                            else if (stat_health == 4) then !(Symptomatic)
                                !
@@ -436,8 +440,8 @@ USE, INTRINSIC :: ISO_C_BINDING
                                     people(indx)%health_status%malaria_status%infc_dur=tau_chr
                                     !
                                else 
-                                    ! Log-normally distributed times - function of imm
-                                    people(indx)%health_status%malaria_status%infc_dur=tau_log(people(indx)%health_status%malaria_status%imm,d_mu,mu_1,d_sig,sig_1)
+                                    ! Log-normally distributed times - function of the anti-parasite immunity (imm_p)
+                                    people(indx)%health_status%malaria_status%infc_dur=tau_log(people(indx)%health_status%malaria_status%imm_par,d_mu,mu_1,d_sig,sig_1)
                                     !
                                 end if
                            end if
@@ -496,47 +500,63 @@ USE, INTRINSIC :: ISO_C_BINDING
                end if
                !
             end do
-            ! Cells with fewer than one person are capped at zero agents above, whatever nagent is.
+            ! Cells with fewer than one person (pop_dens*A_cell < 1) are capped at zero agents above, whatever nagent is.
+            ! Safety guard: if the number of agents is not enough to fill
+            ! cells where there should be people, then STOP and complain
             if (any(mask_pop .and. npeop==0 .and. pop_dens*A_cell>=1.)) then
                 print *, count(mask_pop .and. npeop==0 .and. pop_dens*A_cell>=1.), 'populated cells have no agents; nagent =', nagent, ' is too low --> STOP'
                 ERROR STOP
             end if
-            !
-            ! Extra growth-capacity slots (nagent+1..nagent_max): distributed
-            ! proportional to the just-finished real population npeop(:) --
-            ! no cap, unlike the two loops above, since these represent
-            ! future, not-yet-existing people, not today's real population.
-            ! Created inactive; become active later via the same birth-claim
-            ! mechanism (nbirths_left) as any other dead slot.
+            ! ----------------------------------------
+            ! Future demographic growth initialisation
+            ! ----------------------------------------
+            ! Extra growth-capacity slots (nagent+1,...,nagent_max). 
+            ! These represent future, not-yet-existing/unborn people. Agents
+            ! are initialised and 
+            ! - Spatially distributed proportionally to the just-finished real 
+            !   (alive) population npeop(:) -- instead of being proportional
+            !   to the log(n)
+            ! - Created inactive; become active later via the same birth-claim
+            !   mechanism (nbirths_left) as any other dead slot.
+            ! The loop caps at nagent_max.
             if (nagent_max > nagent) then
+                ! weights of dice are proportional to the
+                ! current spatial density of agents
                 cdf(:) = cumsum(real(npeop(:)))/real(nagent)
+                ! As long as the are empty slots
                 do while (indx /= (nagent_max+1))
                     call random_number(rand)
+                    ! Throw a dice to alocate the spatial location
+                    ! of the new agent
                     loc = find_face(rand,cdf(:),nxy)
+                    ! Satefy guard
                     if (mask_pop(loc)) then
-                        people(indx)%agent_ID%age = 0.
-                        people(indx)%agent_ID%name = indx
-                        people(indx)%agent_ID%sex = 0
+                        people(indx)%agent_ID%age    = 0.
+                        people(indx)%agent_ID%name   = indx
+                        people(indx)%agent_ID%sex    = 0
                         people(indx)%agent_ID%wealth = 0
-                        people(indx)%agent_ID%w_NB = gengam(k_NB,k_NB)
-                        people(indx)%health_status%cholera_status%status = 1
+                        people(indx)%agent_ID%w_NB   = gengam(k_NB,k_NB)
+                        people(indx)%health_status%cholera_status%status   = 1
                         people(indx)%health_status%cholera_status%infc_dur = 0
-                        people(indx)%health_status%malaria_status%status = 1
-                        people(indx)%health_status%active_status%status = .false. ! Inactive reserve slot
+                        people(indx)%health_status%malaria_status%status   = 1       ! It will be born Susceptible (repeated when born)
+                        people(indx)%health_status%active_status%status    = .false. ! Inactive reserve slot
                         ! Must be zeroed even though the slot is inactive:
                         ! agents_diagnostics accumulates EIR_att/hbr_att OUTSIDE its
                         ! iactive check, so an uninitialized reserve slot would feed
                         ! junk into the EIR/hbr fields on every day of the run.
-                        people(indx)%health_status%malaria_status%EIR_att = 0.
-                        people(indx)%health_status%malaria_status%P1_att = 0.
-                        people(indx)%health_status%malaria_status%hbr_att = 0.
-                        people(indx)%health_status%malaria_status%imm = 0.
-                        people(indx)%health_status%malaria_status%mat_im = .false.
+                        people(indx)%health_status%malaria_status%EIR_att  = 0.
+                        people(indx)%health_status%malaria_status%P1_att   = 0.
+                        people(indx)%health_status%malaria_status%hbr_att  = 0.
+                        people(indx)%health_status%malaria_status%imm      = 0.
+                        people(indx)%health_status%malaria_status%imm_par  = 0.
+                        people(indx)%health_status%malaria_status%mat_im   = .false.
                         people(indx)%health_status%malaria_status%infc_dur = 0
                         people(indx)%location_status%homeloc = loc
                         people(indx)%location_status%currloc = loc
                         !
+                        ! Which thread will take care of this agent?
                         ithread_init = mod((indx-1)/agent_chunk, nthreads) + 1
+                        ! Update remaining slots for a given thread
                         nslots_thread(loc,ithread_init) = nslots_thread(loc,ithread_init) + 1
                         indx = indx + 1
                     end if
@@ -875,6 +895,7 @@ USE, INTRINSIC :: ISO_C_BINDING
                 status_pointer(istat)%arr_p_priv(iloc,ithread) = &
                 status_pointer(istat)%arr_p_priv(iloc,ithread) + 1.
                 !
+                ! Clinical
                 if (in_imm) then ! Immunity is set to that of the external forcing
                     !
                     people(iagent)%health_status%malaria_status%imm = imm(iloc)
@@ -883,6 +904,10 @@ USE, INTRINSIC :: ISO_C_BINDING
                     imm_priv(iloc,ithread) = imm_priv(iloc,ithread) + &
                     people(iagent)%health_status%malaria_status%imm
                 end if
+                !
+                ! Anti-parasite
+                imm_par_priv(iloc,ithread) = imm_par_priv(iloc,ithread) + &
+                    people(iagent)%health_status%malaria_status%imm_par
                 !
                 if (diag_age) then
                     ! Symptomatic/asymptomatic disaggregated by age (S/E/R by
@@ -1178,13 +1203,14 @@ USE, INTRINSIC :: ISO_C_BINDING
             R(:) = 0.
             !
             EIR(:) = 0.
-            P1(:) = 0.
+            P1(:)  = 0.
             if (.not. in_imm) then ! If not external forcing then reset immunity
                 !
                 imm(:) = 0.
                 !
             end if
-            hbr(:) = 0.
+            imm_par(:) = 0.
+            hbr(:)     = 0.
             !
             if (diag_age) then
                 Sa(:,:) = 0.
@@ -1203,9 +1229,11 @@ USE, INTRINSIC :: ISO_C_BINDING
             do m = 1, 6 ! SEIAR(a) + i_m(a) + N(a)
                 status_pointer(m)%arr_p_priv(:,:) = 0.
             end do
-            EIR_priv(:,:) = 0.
-            P1_priv(:,:) = 0.
-            hbr_priv(:,:) = 0.
+            EIR_priv(:,:)     = 0.
+            P1_priv(:,:)      = 0.
+            hbr_priv(:,:)     = 0.
+            !
+            imm_par_priv(:,:) = 0.
             if (.not. in_imm) then
                 imm_priv(:,:) = 0.
             end if
@@ -1213,10 +1241,10 @@ USE, INTRINSIC :: ISO_C_BINDING
                 ! Reset directly (one shot per BLOCK), not per exact age --
                 ! Iage_stat_ptr(:,iage)%arr_p_priv aliases these same arrays.
                 ! Sa/Ea/Ra have no output flag and no reader -- not staged.
-                Ia_priv(:,:,:) = 0.
-                Aa_priv(:,:,:) = 0.
-                imm_a_priv(:,:,:) = 0.
-                N_a_priv(:,:,:) = 0.
+                Ia_priv(:,:,:)     = 0.
+                Aa_priv(:,:,:)     = 0.
+                imm_a_priv(:,:,:)  = 0.
+                N_a_priv(:,:,:)    = 0.
                 Ia_new_priv(:,:,:) = 0.
             end if
             !
@@ -1307,11 +1335,12 @@ USE, INTRINSIC :: ISO_C_BINDING
             R(:) = R(:) + sum(status_pointer(5)%arr_p_priv(:,:), dim=2)
             I_new(:) = I_new(:) + sum(status_pointer(6)%arr_p_priv(:,:), dim=2)
             !
-            EIR(:) = EIR(:) + sum(EIR_priv(:,:), dim=2)
-            P1(:) = P1(:) + sum(P1_priv(:,:), dim=2)
-            hbr(:) = hbr(:) + sum(hbr_priv(:,:), dim=2)
+            EIR(:)     = EIR(:)     + sum(EIR_priv(:,:), dim=2)
+            P1(:)      = P1(:)      + sum(P1_priv(:,:), dim=2)
+            hbr(:)     = hbr(:)     + sum(hbr_priv(:,:), dim=2)
+            imm_par(:) = imm_par(:) + sum(imm_par_priv(:,:), dim=2)
             if (.not. in_imm) then
-                imm(:) = imm(:) + sum(imm_priv(:,:), dim=2)
+                imm(:) = imm(:)     + sum(imm_priv(:,:), dim=2)
             end if
             !
             if (diag_age) then
@@ -1380,7 +1409,9 @@ USE, INTRINSIC :: ISO_C_BINDING
             ! Calculate average daily hbr
             !
             where((mask_pop(:)) .and. (npeop(:)>0)) hbr(:) = hbr(:)/npeop(:)/HA(:)!P_a!/HA(:)
-
+            !
+            ! Calculate average daily imm_p
+            where((mask_pop(:)) .and. (npeop(:)>0)) imm_par(:) = imm_par(:)/npeop(:)
             ! Calculate average daily imm (immunity level)
             !
             if (.not. in_imm) then
@@ -1892,6 +1923,12 @@ USE, INTRINSIC :: ISO_C_BINDING
                             ! Intrinsic Incubation Period (IIP)
                             people(iagent)%health_status%malaria_status%infc_dur=iip
                             !
+                        ! If not infected, the anti-parasite immunity keeps waning
+                        ! (the clinical one was set to 0 at the R --> S transition)
+                        else
+                            !
+                            people(iagent)%health_status%malaria_status%imm_par = people(iagent)%health_status%malaria_status%imm_par*(1. - clearance_half(people(iagent)%agent_ID%age,d_c_par,d_a_par,k_e_par)*dt)
+                            !
                         end if 
                         !
                     !===   
@@ -1899,47 +1936,10 @@ USE, INTRINSIC :: ISO_C_BINDING
                     elseif (stat == 2) then ! If exposed (E) *****************************
                     !
                     !===
-                        ! Check if IIP has finished
+                        ! Check if intrinsic incubation period (IIP) has finished
                         if (people(iagent)%health_status%malaria_status%infc_dur == 0) then
                             !
-                            ! Update immunity level
-                            people(iagent)%health_status%malaria_status%imm = min(people(iagent)%health_status%malaria_status%imm + dimmunity(people(iagent)%health_status%malaria_status%imm,e_0,e1,e2,A1), 1.)
-                            !
-                            ! Transition to symptomatic with probability prob_symp() if maternal immunity 
-                            if ((generate_random() < prob_symp_sig(people(iagent)%health_status%malaria_status%imm,alph_max,age_alph_min(people(iagent)%agent_ID%age,alph_min,alph_a,k_alph), &
-                                                                                                                             age_i_star(people(iagent)%agent_ID%age,i_star_a,i_star_c,k_star),&
-                                                                                                                             age_m_slope(people(iagent)%agent_ID%age,m_a,m_c,k_m))) & 
-                                                    .and. (.not. people(iagent)%health_status%malaria_status%mat_im)) then 
-                                !
-                                people(iagent)%health_status%malaria_status%status=3
-                                !
-                                ! Inew counts clinical cases: only this symptomatic branch
-                                ! increments it, so asymptomatic infections are excluded.
-                                !
-                                ! Clinical cases, all ages (j is the agent location, accessed before)
-                                status_pointer(6)%arr_p_priv(j,ithread) = &
-                                status_pointer(6)%arr_p_priv(j,ithread) + 1.
-                                !
-                                ! Clinical cases broken down by age
-                                Iage_stat_ptr(8,min(floor(people(iagent)%agent_ID%age+1),79))%arr_p_priv(j,ithread) = &
-                                Iage_stat_ptr(8,min(floor(people(iagent)%agent_ID%age+1),79))%arr_p_priv(j,ithread) + 1.
-                                ! Log-normally distributed times - function of imm
-                                people(iagent)%health_status%malaria_status%infc_dur=tau_log(people(iagent)%health_status%malaria_status%imm,d_mu,mu_1,d_sig,sig_1)
-                                !
-                            else ! Otherwise asymptomatic 
-                                people(iagent)%health_status%malaria_status%status=4
-
-                                ! New chronic asymptomatic
-                                if (generate_random() < fA_chr) then 
-                               
-                                    people(iagent)%health_status%malaria_status%infc_dur=tau_chr 
-                                ! Otherwise log-normally distributed times - function of imm
-                                else 
-                                    !
-                                    people(iagent)%health_status%malaria_status%infc_dur=tau_log(people(iagent)%health_status%malaria_status%imm,d_mu,mu_1,d_sig,sig_1)
-                                    !
-                                end if
-                            end if
+                            call end_incubation(iagent,j,ithread,0)
                             !
                         ! Otherwise reduce by 1 day the IIP counter
                         else 
@@ -1984,21 +1984,38 @@ USE, INTRINSIC :: ISO_C_BINDING
                             !
                         end if
                         !
-                        ! Vector to human transmission 
-                        if ((generate_random() < P_1)) then    ! If infected by vector
+                        ! New infection on top of the present one: it incubates (sup_dur) while
+                        ! the agent stays in A, i.e. infected and infectious
+                        if (people(iagent)%health_status%malaria_status%sup_dur == 0) then
                             !
-                            ! Move to Exposed
-                            people(iagent)%health_status%malaria_status%status=2
+                            ! Incubation over: immunity, symptoms and clearance time as from E
+                            people(iagent)%health_status%malaria_status%sup_dur=-1
+                            call end_incubation(iagent,j,ithread,people(iagent)%health_status%malaria_status%infc_dur)
                             !
-                            ! Intrinsic Incubation Period (IIP)
-                            people(iagent)%health_status%malaria_status%infc_dur=iip
-
-                        !
-                        ! Clearance of disease
-                        elseif (people(iagent)%health_status%malaria_status%infc_dur == 0) then
-                            people(iagent)%health_status%malaria_status%status=5
-                        else 
-                            people(iagent)%health_status%malaria_status%infc_dur=people(iagent)%health_status%malaria_status%infc_dur - 1
+                        else
+                            !
+                            if (people(iagent)%health_status%malaria_status%sup_dur > 0) then
+                                people(iagent)%health_status%malaria_status%sup_dur=people(iagent)%health_status%malaria_status%sup_dur - 1
+                            !
+                            ! Vector to human transmission (one incubating infection at a time, as in E)
+                            elseif (generate_random() < P_1) then
+                                people(iagent)%health_status%malaria_status%sup_dur=iip
+                            end if
+                            !
+                            ! Clearance of the present infection
+                            if (people(iagent)%health_status%malaria_status%infc_dur > 0) then
+                                people(iagent)%health_status%malaria_status%infc_dur=people(iagent)%health_status%malaria_status%infc_dur - 1
+                            !
+                            ! Cleared, but a new one is incubating: Exposed (E) for the days left
+                            elseif (people(iagent)%health_status%malaria_status%sup_dur >= 0) then
+                                people(iagent)%health_status%malaria_status%status=2
+                                people(iagent)%health_status%malaria_status%infc_dur=people(iagent)%health_status%malaria_status%sup_dur
+                                people(iagent)%health_status%malaria_status%sup_dur=-1
+                            !
+                            ! Cleared: Recovered (R)
+                            else
+                                people(iagent)%health_status%malaria_status%status=5
+                            end if
                         end if
                     !==    
                     !
@@ -2006,19 +2023,25 @@ USE, INTRINSIC :: ISO_C_BINDING
                     !
                     !===
                         ! Vector to human transmission 
-                        if ((generate_random() < P_1)) then    ! If infected by vector
+                        ! If infected by vector
+                        if ((generate_random() < P_1)) then
                             !
-                            ! Move to Exposed
+                            ! Move to Exposed (E)
                             people(iagent)%health_status%malaria_status%status=2
                             !
-                            ! Intrinsic Incubation Period (IIP)
+                            ! With an Intrinsic Incubation Period (IIP) of
                             people(iagent)%health_status%malaria_status%infc_dur=iip
 
-                        !
+                        ! If not infected then both clinical and anti-parasite
+                        ! immunities decrease.
                         ! Immunity loss
                         else
                             !
+                            ! Clinical
                             people(iagent)%health_status%malaria_status%imm = people(iagent)%health_status%malaria_status%imm*(1. - clearance_half(people(iagent)%agent_ID%age,d_c,d_a,k_e)*dt)
+                            !
+                            ! Anti-parasite
+                            people(iagent)%health_status%malaria_status%imm_par = people(iagent)%health_status%malaria_status%imm_par*(1. - clearance_half(people(iagent)%agent_ID%age,d_c_par,d_a_par,k_e_par)*dt)
                             !
                             ! Transition to Susceptible
                             if (people(iagent)%health_status%malaria_status%imm < e_th) then 
@@ -2044,6 +2067,7 @@ USE, INTRINSIC :: ISO_C_BINDING
                             people(iagent)%health_status%malaria_status%P1_att=0.
                             people(iagent)%health_status%malaria_status%hbr_att=0.
                             people(iagent)%health_status%malaria_status%imm=0.
+                            people(iagent)%health_status%malaria_status%imm_par=0.
                             ! Update this thread's column, not npeop(:) -- npeop(:) is
                             ! derived once/day in agents_post_diagnostics (mo_const.f90).
                             npeop_thread(j,ithread) = npeop_thread(j,ithread) - 1
@@ -2063,7 +2087,9 @@ USE, INTRINSIC :: ISO_C_BINDING
                         people(iagent)%health_status%malaria_status%status=1      ! born susceptible
                         people(iagent)%agent_ID%age=0.                             ! and as a baby
                         people(iagent)%health_status%malaria_status%imm=0.        ! Immunity level is zero
+                        people(iagent)%health_status%malaria_status%imm_par=0.    ! Immunity level is zero
                         people(iagent)%health_status%malaria_status%mat_im=.true. ! Maternal immunity is active
+                        people(iagent)%health_status%malaria_status%sup_dur=-1    ! No infection incubating
                         people(iagent)%agent_ID%w_NB=gengam(k_NB,k_NB)
                         !
                         if (generate_random() <= 0.51) then ! Sex
@@ -2080,6 +2106,68 @@ USE, INTRINSIC :: ISO_C_BINDING
         !==
         !
         end subroutine agents_malaria
+        !
+        subroutine end_incubation(iagent,j,ithread,tau_left)
+            !! A new infection ends its incubation: both immunities are boosted, and the agent
+            !! becomes symptomatic (I) or asymptomatic (A) for a new clearance time. Called from
+            !! E, and from A when an infection acquired while asymptomatic ends its incubation.
+
+            implicit none
+
+            integer, intent(in) :: iagent, j, ithread
+                !! Agent, its cell and the thread that updates it
+            integer, value :: tau_left
+                !! Days left of the infection already present (A), 0 if none (E). By value: called with
+                !! the agent's infc_dur, which is overwritten below
+            !
+            ! Update immunity levels (both clinical and anti-parasite)
+            people(iagent)%health_status%malaria_status%imm = min(people(iagent)%health_status%malaria_status%imm + dimmunity(people(iagent)%health_status%malaria_status%imm,e_0,e1,e2,A1), 1.)
+            !
+            ! Anti-parasite
+            people(iagent)%health_status%malaria_status%imm_par = min(people(iagent)%health_status%malaria_status%imm_par + dimmunity(people(iagent)%health_status%malaria_status%imm_par,e_0_par,e1_par,e2_par,A1_par), 1.)
+            !
+            ! Transition to symptomatic with probability prob_symp() if no maternal immunity 
+            if ((generate_random() < prob_symp_sig(people(iagent)%health_status%malaria_status%imm,alph_max,age_alph_min(people(iagent)%agent_ID%age,alph_min,alph_a,k_alph), &
+                                                                                                             age_i_star(people(iagent)%agent_ID%age,i_star_a,i_star_c,k_star),&
+                                                                                                             age_m_slope(people(iagent)%agent_ID%age,m_a,m_c,k_m))) & 
+                                    .and. (.not. people(iagent)%health_status%malaria_status%mat_im)) then 
+                !
+                people(iagent)%health_status%malaria_status%status=3
+                !
+                ! Inew counts clinical cases: only this symptomatic branch
+                ! increments it, so asymptomatic infections are excluded.
+                !
+                ! Clinical cases, all ages (j is the agent location, accessed before)
+                status_pointer(6)%arr_p_priv(j,ithread) = &
+                status_pointer(6)%arr_p_priv(j,ithread) + 1.
+                !
+                ! Clinical cases broken down by age
+                Iage_stat_ptr(8,min(floor(people(iagent)%agent_ID%age+1),79))%arr_p_priv(j,ithread) = &
+                Iage_stat_ptr(8,min(floor(people(iagent)%agent_ID%age+1),79))%arr_p_priv(j,ithread) + 1.
+                ! Log-normally distributed times - function of the anti-parasite immunity (imm_p)
+                people(iagent)%health_status%malaria_status%infc_dur=tau_log(people(iagent)%health_status%malaria_status%imm_par,d_mu,mu_1,d_sig,sig_1)
+                !
+            else ! Otherwise asymptomatic 
+                people(iagent)%health_status%malaria_status%status=4
+
+                ! New chronic asymptomatic
+                if (generate_random() < fA_chr) then 
+               
+                    people(iagent)%health_status%malaria_status%infc_dur=tau_chr 
+                ! Otherwise log-normally distributed times - function of the anti-parasite immunity (imm_p)
+                else 
+                    !
+                    people(iagent)%health_status%malaria_status%infc_dur=tau_log(people(iagent)%health_status%malaria_status%imm_par,d_mu,mu_1,d_sig,sig_1)
+                    !
+                end if
+            end if
+            !
+            ! Asymptomatic: the agent stays infected until the last infection is cleared
+            if (people(iagent)%health_status%malaria_status%status == 4) then
+                people(iagent)%health_status%malaria_status%infc_dur = max(people(iagent)%health_status%malaria_status%infc_dur, tau_left)
+            end if
+            !
+        end subroutine end_incubation
         !
         subroutine agents_dengue()
 

@@ -59,8 +59,9 @@ MODULE mo_control
     logical :: out_EIR  =.true.   ! Entomological Inoculation Rate
     logical :: out_P1   =.true.   ! Probability of >=1 infective bite per day (grid mean)
     integer :: nday_sat_max = 730 ! Days of the real run used by the transmission saturation diagnostic
-    logical :: out_imm  =.true.   ! Endemicity level / Immunity
-    logical :: out_imm_a=.false.   ! Age-disaggregated Immunity
+    logical :: out_imm  =.true.   ! Clinical Immunity
+    logical :: out_imm_a=.false.  ! Age-disaggregated Clinical Immunity
+    logical :: out_imm_par=.true. ! Anti-parasite Immunity
     
     logical :: out_N_a  =.false.  ! Age-disaggregated population (N_a)
                                  ! --> People per age class per cell. Ia/Aa/Ia_new/imm_a are all divided by
@@ -121,7 +122,7 @@ MODULE mo_control
     character(len=100) ::  pop_names(4) = [character(len=20) :: "pop", "population", "population density", "Band1"]
     character(len=100) ::  rain_names(5)= [character(len=20) :: "rain", "rainfall", "precipitation", "tp", "precip"]
     character(len=100) ::  temp_names(2)= [character(len=20) :: "temperature","t2m"]
-    character(len=100) ::  imm_names(2)= [character(len=20) :: "imm","imm_bulk"]
+    character(len=100) ::  imm_names(4)= [character(len=20) :: "imm_clin","imm_clin_bulk","imm","imm_bulk"]
 
     ! Attribute names
     integer, parameter :: att_len = 6

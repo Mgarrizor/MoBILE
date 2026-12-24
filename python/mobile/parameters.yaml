@@ -53,6 +53,43 @@ parameters:
     curated: true
     info: Weight of the fast part in the immunity gain per infection, from 0 to 1; the slow part has the weight 1 - A1.
     source: dimmunity in mo_agents.f90
+  e_0_par:
+    group: Human
+    section: Immunity acquisition
+    value: 0.1576
+    min: 0.0788
+    max: 0.236
+    curated: false
+    info: 'Largest anti-parasite immunity gained from one infection. As e_0, for the immunity that
+      shortens the clearance time.'
+    source: dimmunity in mo_agents.f90
+  e1_par:
+    group: Human
+    section: Immunity acquisition
+    value: 0.19144
+    min: 0.0957
+    max: 0.287
+    curated: false
+    info: 'As e1, for the anti-parasite immunity.'
+    source: dimmunity in mo_agents.f90
+  e2_par:
+    group: Human
+    section: Immunity acquisition
+    value: 1.38208
+    min: 0.691
+    max: 2.07
+    curated: false
+    info: 'As e2, for the anti-parasite immunity.'
+    source: dimmunity in mo_agents.f90
+  A1_par:
+    group: Human
+    section: Immunity acquisition
+    value: 0.9894
+    min: 0.495
+    max: 1
+    curated: false
+    info: 'As A1, for the anti-parasite immunity.'
+    source: dimmunity in mo_agents.f90
   e_th:
     group: Human
     section: Immunity acquisition
@@ -98,6 +135,33 @@ parameters:
     max: 22.5
     curated: false
     info: E-folding age, in years, of the maturation of the immunity half-life from d_c to d_a.
+    source: mo_const.f90
+  d_c_par:
+    group: Human
+    section: Immunity waning
+    value: 200.0
+    min: 100.0
+    max: 300.0
+    curated: false
+    info: 'Half-life of the anti-parasite immunity in children, in days. As d_c.'
+    source: mo_const.f90
+  d_a_par:
+    group: Human
+    section: Immunity waning
+    value: 3650.0
+    min: 1820.0
+    max: 5480.0
+    curated: false
+    info: 'Half-life of the anti-parasite immunity in adults, in days. As d_a.'
+    source: mo_const.f90
+  k_e_par:
+    group: Human
+    section: Immunity waning
+    value: 15.0
+    min: 7.5
+    max: 22.5
+    curated: false
+    info: 'As k_e, for the anti-parasite immunity.'
     source: mo_const.f90
   i_star_c:
     group: Human
