@@ -215,6 +215,7 @@ MODULE mo_namelist
                              e_0, e1, e2, A1, e_th, mat_rate, rho,                       & ! Immunity scheme
                              e_0_par, e1_par, e2_par, A1_par,                            & ! Anti-parasite immunity scheme 
                              m_a, m_c, k_m, i_star_a, i_star_c, k_star,                  & ! Symptomatic scheme
+                             d_symp, d_case,                                             & ! Attacks: duration, minimum time between cases
                              d_c, d_a, k_e,                                          & ! Half-life clinical
                              d_c_par, d_a_par, k_e_par,                              & ! Half-life anti-parasite
                              fA_chr, tau_chr,                                        & ! Chronic asymptomatic reservoir

@@ -289,6 +289,8 @@ MODULE mo_const
     real :: k_NB                        ! Negative Binomial dispersion coefficient
 
     integer :: iip 
+    integer :: d_symp                   ! Duration of the symptoms of an attack [day]
+    integer :: d_case                   ! Minimum time between two attacks to count both as new cases [day]
     real :: bite_night, bite_day        ! 
     ! Intervention multiplier on the biting rates in agents_malaria, applied to
     ! both human->vector and vector->human. 1 = no intervention.
@@ -461,6 +463,9 @@ MODULE mo_const
         !
         ! Default disease values for human host
         iip = 10              ! Intrinsic incubation period [day] Cowman et al 2016 [DOI: https://doi.org/10.1016/j.cell.2016.07.055]
+        ! Attacks: after d_symp days of symptoms (I) the infection goes on as asymptomatic (A)
+        d_symp = 5            ! Untreated clinical disease, as in malariasimulation (dd) [https://github.com/mrc-ide/malariasimulation]
+        d_case = 15           ! Dielmo's definition of separate attacks, Trape et al. 2014 [DOI: https://doi.org/10.1016/S1473-3099(14)70712-1]
         bite_night = 0.       ! Base daily probability to get bitten overnight. Should be a function of wellfare index (availability of bednets, ...)
         interv_factor = 1.    ! Intervention multiplier on human-vector contact (1 = none)
         interv_beta   = 0.    ! Spatial log-slope of f per degree (0 = uniform)

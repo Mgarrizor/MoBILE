@@ -251,6 +251,28 @@ parameters:
     curated: true
     info: Age, in years, over which the lowest symptomatic probability falls from alph_min towards alph_a by a factor e.
     source: age_alph_min in mo_agents.f90
+  d_symp:
+    group: Human
+    section: Attacks
+    value: 5
+    min: 1.0
+    max: 15.0
+    curated: false
+    info: Duration of the symptoms of an attack, in days. The infection then goes on as asymptomatic (I to A) until it is
+      cleared. malariasimulation (Imperial College) uses 5 for untreated clinical disease (dd).
+    source: agents_malaria in mo_agents.f90
+    type: integer
+  d_case:
+    group: Human
+    section: Attacks
+    value: 15
+    min: 0.0
+    max: 30.0
+    curated: false
+    info: Shortest time between two attacks of an agent, in days, for the second to count as a new case (Inew). It changes
+      the count only, not the infections. 0 counts every attack. At Dielmo, 15 (Trape et al. 2014).
+    source: end_incubation in mo_agents.f90
+    type: integer
   fA_chr:
     group: Human
     section: Chronic asymptomatics
