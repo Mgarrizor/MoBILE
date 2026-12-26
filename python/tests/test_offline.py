@@ -191,7 +191,7 @@ class TestConfig(unittest.TestCase):
         parameters = all_parameters()
         # Every parameter of &CONST, and only those: one added to the model must be added here too
         self.assertEqual(set(parameters), namelist_names(MOBILE, "CONST"))
-        self.assertEqual(sum(spec["curated"] for spec in parameters.values()), 21)
+        self.assertEqual(sum(spec["curated"] for spec in parameters.values()), 23)
         # The ranges of the pond scheme, set by hand from the source (Asare et al. 2016) and the physical bounds: e.g.
         # wpond_max down to below VECTRI's original 0.2, soil infiltration from clay (50) to sand (700), wide enough to
         # calibrate; the defaults (Senegal's) inside them
@@ -208,7 +208,7 @@ class TestConfig(unittest.TestCase):
             spec = parameters[name]
             self.assertTrue(spec["min"] <= slider_start(name) <= spec["max"], f"{name}: starts outside its range")
             self.assertAlmostEqual(to_shown(name, to_model(name, slider_start(name))), slider_start(name), msg=name)
-        self.assertEqual(len(shown_parameters()), 66)
+        self.assertEqual(len(shown_parameters()), 68)
 
     def test_parameter_file_matches_the_source(self):
         malaria, cholera = fortran_defaults(MOBILE), fortran_defaults(MOBILE, "cholera")
@@ -3470,7 +3470,7 @@ sleep ${FAKE_SLEEP:-0}
         self.assertEqual(self.events.read_text().split(), ["build"])  # Built once, for all the trials
         self.assertEqual(record["binary_md5"], hashlib.md5((folder / "bin" / "mobile.out").read_bytes()).hexdigest())
         means = read_calibration(folder)["temperature"]["means"]
-        rows = trials_table(folder)
+        rows = [row for row in trials_table(folder) if row["state"] == "COMPLETE"]  # Not a surplus one, never started
         self.assertEqual(len(rows), 40)
         for row in rows:  # The east stays warmer in every trial
             self.assertGreaterEqual(means[1] + row["offsets"]["dT_2"], means[0] + row["offsets"]["dT_1"] - 1e-9)
@@ -4468,7 +4468,7 @@ echo "64200001|cal_x|PENDING|0:00|20:00|(Priority)"
         self.assertEqual(run_calibration(folder, StudyState(), parallel=2)["status"], "finished")
         record = read_calibration(folder)
         self.assertFalse(record["temperature"]["ordered"])
-        rows = trials_table(folder)
+        rows = [row for row in trials_table(folder) if row["state"] == "COMPLETE"]  # Not a surplus one, never started
         start = next(row for row in rows if row["baseline"])
         self.assertEqual(start["offsets"], {"dT_1": 0.0, "dT_2": 0.0})
         self.assertEqual(sorted(start["params"]), ["dT_1", "dT_2"])  # Each sampled on its own, no gap
@@ -4512,7 +4512,7 @@ echo "64200001|cal_x|PENDING|0:00|20:00|(Priority)"
         # hold only the start trial, without a trend)
         with mock.patch.object(calibration_engine, "prune_trials"):
             self.assertEqual(run_calibration(folder, StudyState(), parallel=2)["status"], "finished")
-        rows = trials_table(folder)
+        rows = [row for row in trials_table(folder) if row["state"] == "COMPLETE"]  # Not a surplus one, never started
         self.assertEqual(next(row for row in rows if row["baseline"])["offsets"]["dT_trend"], 0.0)
         for row in rows:
             self.assertTrue(-1.0 <= row["params"]["dT_trend"] <= 3.0)

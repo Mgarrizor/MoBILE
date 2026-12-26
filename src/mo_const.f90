@@ -272,7 +272,8 @@ MODULE mo_const
     real, allocatable :: imm_par(:) ! 1D long array for Acquired Anti-parasite Immunity
     ! Per-thread staging (nxy, nthreads) for EIR/hbr/imm/imm_par -- same pattern as arr_p_priv above
     real, allocatable :: EIR_priv(:,:), hbr_priv(:,:), imm_priv(:,:), imm_par_priv(:,:)
-    ! NOTE: the cell mean of the per-agent infection probability is P_1 = 1-exp(-w_NB*lambda_1*P_v0).
+    ! NOTE: the cell mean of the per-agent infection probability is P_1 = 1-exp(-psi*w_NB*lambda_1*P_v0).
+    ! EIR (lambda_1) is that of an adult: the exposure at the agent's age, psi, is not in it.
     ! EIR is a rate and can grow without bound; P_1 saturates at 1, so it is the
     ! quantity that shows where transmission is actually limited.
     real, allocatable :: P1(:), P1_priv(:,:)
@@ -305,6 +306,7 @@ MODULE mo_const
     real :: fE_0                        ! Initial conditions
 
     real :: b_rate                      ! Mosquito biting rate (bites/mosquito/day)
+    real :: psi_0, k_psi                ! Age-dependent exposure to bites
 
     real :: mat_rate                        ! Immunity - loss rate of maternal immunity 
     real :: e_0, e1, e2, A1, e_th           ! Immunity - clinical immunity acquisition parametrization
@@ -474,6 +476,9 @@ MODULE mo_const
         b_rate = 0.5          ! 20 [bites/person/day] - mean of 1.6 bites/person/hour from 18:00 - 6:30 (~ 1.6*12.5=20) Nzioki et al. 2023 [DOI:]
         K_h = 0.0003          ! Free (tuning) parameter
         k_NB = 2.5            ! Guelbéogo et al. 2018 [DOI: https://doi.org/10.7554/eLife.32625]
+        ! Age-dependent exposure to bites, relative to an adult's (age_exposure)
+        psi_0 = 1.            ! At birth; 1: no age dependence. Griffin et al. 2014 [DOI: https://doi.org/10.1038/ncomms4136]: 0.15
+        k_psi = 8.            ! e-folding age [years]           Griffin et al. 2014: 8
       
         ! Background human mortality rate [day^-1] [ref] 
         ! mu  = 1./(61.*365) ! example case for 61 years of age

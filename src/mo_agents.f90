@@ -1767,6 +1767,7 @@ USE, INTRINSIC :: ISO_C_BINDING
             ! 0: Human to vector  1: Vector to human
             !
             real :: lambda_0, lambda_1, lambda_all
+            real :: psi                     ! Age-dependent exposure to bites
             real :: P_0                     ! Human to vector
             real :: P_1                     ! Vector to human
 
@@ -1878,19 +1879,22 @@ USE, INTRINSIC :: ISO_C_BINDING
                         !
                         lambda_all = m_all(j)*interv_f(j)
                         !
+                        ! Exposure to bites at the agent's age, relative to an adult's
+                        psi = age_exposure(people(iagent)%agent_ID%age,psi_0,k_psi)
+                        !
                         ! Human to Vector transmission
                         !
                         lambda_0 = m_0(j)*interv_f(j)
                         !P_0 = P_max*(1 - exp(-lambda_0*P_h0))                              ! Homogeneous Poisson model
                         !P_0 = P_max*(1 - (k_NB/(k_NB+lambda_0*P_h0))**k_NB)                ! Negative Binomial model
-                        P_0 = P_max*(1 - exp(-people(iagent)%agent_ID%w_NB*lambda_0*P_h0))  ! Heterogeneous Poisson model
+                        P_0 = P_max*(1 - exp(-psi*people(iagent)%agent_ID%w_NB*lambda_0*P_h0))  ! Heterogeneous Poisson model
                         !
                         ! Vector to Human transmission
                         !
                         lambda_1 = m_1(j)*interv_f(j)
                         !P_1 = 1 - exp(-lambda_1*P_v0)                              ! Homogeneous Poisson model
                         !P_1 = 1 - (k_NB/(k_NB+lambda_1*P_v0))**k_NB                ! Negative Binomial model
-                        P_1 = 1 - exp(-people(iagent)%agent_ID%w_NB*lambda_1*P_v0)  ! Heterogeneous Poisson model
+                        P_1 = 1 - exp(-psi*people(iagent)%agent_ID%w_NB*lambda_1*P_v0)  ! Heterogeneous Poisson model
                         !
                         ! Apply numerical threshold ---> Need to optimize transmission events for cases where P < epsilon
                         ! Not min(real(floor(P/eps)),P) anymore: floor() returns a 32-bit integer, and P/eps
@@ -2439,6 +2443,30 @@ USE, INTRINSIC :: ISO_C_BINDING
             m_slope_age  = m_a + (m_c - m_a)*exp(-age/k_m)
 
         end function age_m_slope
+        !
+        function age_exposure(age,psi_0,k_psi) result(psi_age)
+            !! Exposure to bites relative to an adult's, as a function of age:
+            !! from psi_0 at birth to 1 in adults, as body size grows (form of
+            !! Griffin et al. 2010, psi_0 = 1 - rho). Separate from w_NB, the
+            !! agent's own attractiveness, which does not change with age.
+            !! Bites are not redistributed: those that children do not get are
+            !! not added to the adults'.
+
+        implicit none
+
+        real, intent(in)  :: age
+            !! Agent age [years]
+        real, intent(in)  :: psi_0
+            !! Relative exposure at birth [0,1] (1: no age dependence)
+        real, intent(in)  :: k_psi
+            !! e-folding age of the child-to-adult transition [years]
+
+        real :: psi_age
+            !! Relative exposure at this age
+            !
+            psi_age  = 1. + (psi_0 - 1.)*exp(-age/k_psi)
+
+        end function age_exposure
         !
         function prob_symp_sig(imm,alph_max,alph_min,e_m,sig_m) result(p)
             !! Probability that an infection becomes symptomatic, given the agent's
