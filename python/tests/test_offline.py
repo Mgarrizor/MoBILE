@@ -3470,7 +3470,7 @@ sleep ${FAKE_SLEEP:-0}
         self.assertEqual(self.events.read_text().split(), ["build"])  # Built once, for all the trials
         self.assertEqual(record["binary_md5"], hashlib.md5((folder / "bin" / "mobile.out").read_bytes()).hexdigest())
         means = read_calibration(folder)["temperature"]["means"]
-        rows = trials_table(folder)
+        rows = [row for row in trials_table(folder) if row["state"] == "COMPLETE"]  # Not a surplus one, never started
         self.assertEqual(len(rows), 40)
         for row in rows:  # The east stays warmer in every trial
             self.assertGreaterEqual(means[1] + row["offsets"]["dT_2"], means[0] + row["offsets"]["dT_1"] - 1e-9)
@@ -4468,7 +4468,7 @@ echo "64200001|cal_x|PENDING|0:00|20:00|(Priority)"
         self.assertEqual(run_calibration(folder, StudyState(), parallel=2)["status"], "finished")
         record = read_calibration(folder)
         self.assertFalse(record["temperature"]["ordered"])
-        rows = trials_table(folder)
+        rows = [row for row in trials_table(folder) if row["state"] == "COMPLETE"]  # Not a surplus one, never started
         start = next(row for row in rows if row["baseline"])
         self.assertEqual(start["offsets"], {"dT_1": 0.0, "dT_2": 0.0})
         self.assertEqual(sorted(start["params"]), ["dT_1", "dT_2"])  # Each sampled on its own, no gap
@@ -4512,7 +4512,7 @@ echo "64200001|cal_x|PENDING|0:00|20:00|(Priority)"
         # hold only the start trial, without a trend)
         with mock.patch.object(calibration_engine, "prune_trials"):
             self.assertEqual(run_calibration(folder, StudyState(), parallel=2)["status"], "finished")
-        rows = trials_table(folder)
+        rows = [row for row in trials_table(folder) if row["state"] == "COMPLETE"]  # Not a surplus one, never started
         self.assertEqual(next(row for row in rows if row["baseline"])["offsets"]["dT_trend"], 0.0)
         for row in rows:
             self.assertTrue(-1.0 <= row["params"]["dT_trend"] <= 3.0)
