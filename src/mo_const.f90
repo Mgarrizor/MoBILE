@@ -233,6 +233,9 @@ MODULE mo_const
     ! the handful of replica runs at init stay ~seconds.
     integer, parameter :: demog_calib_years = 15
     double precision :: s_target(0:79)
+    double precision :: s_open80 = 0.d0
+        !! Share of the population aged 80 or more. It is part of `s_target(79)`,
+        !! the open class (79+), and is used to obtain the mortality of that class
     ! Spin-up rates: shape-invariant at g_annual = 1, hence time-INVARIANT.
     ! Precomputed once because the convergence loop replays itime=1..365 an
     ! unknown number of times and any itime-dependent rate would drift.
@@ -801,16 +804,19 @@ MODULE mo_const
 
 
     subroutine demog_build_shape(cumm, s)
-    !===
-        ! Turns the CUMULATIVE age distribution read from cumm_age.txt into
-        ! the target age DENSITY s(a), a=0..79, summing to 1.
-        ! cumm(k) = P(age < k), 1-based, so d(0)=cumm(1), d(a)=cumm(a+1)-cumm(a).
+        !! Turns the cumulative age distribution of `cumm_age.txt` into the share
+        !! of the population in each age class, `s(a)`, which sum to 1. Classes 0
+        !! to 78 span one year. The last one is open: it holds everyone aged 79 or
+        !! more. The share aged 80 or more is also stored apart, in `s_open80`.
         implicit none
         real, intent(in) :: cumm(:)
+            !! Cumulative distribution: `cumm(k)` is the share of people younger than `k` years
         double precision, intent(out) :: s(0:79)
+            !! Share of the population in each age class
 
         ! Local use only
         double precision, parameter :: S_FLOOR = 1.0d-6
+        double precision :: total
         integer :: a, nfix
 
         ! mu_age/mu_age_today/mu_spin are all hard-sized (0:79); a file with a
@@ -838,53 +844,43 @@ MODULE mo_const
             where (s < S_FLOOR) s = S_FLOOR
         end if
 
-        ! DISCARD the 1-cumm(80) residual (the open-ended 80+ group) and
-        ! renormalize. Do NOT instead fold it into bin 79, even though that is
-        ! what find_face0's fallback realizes at init: it makes s(79)/s(78)
-        ! about 7, so surv(79) clamps to 1 and the 79+ reservoir never drains
-        ! -- there is then no stationary state at all. Verified on the Kenya
-        ! file: discard -> 0.7% shape error; fold-in -> divergent.
-        s(:) = s(:) / sum(s)
+        ! The file ends at age 79, so whoever is missing from its last value,
+        ! 1-cumm(80), is aged 80 or more. Add them to the open class
+        s_open80 = max(1.d0 - dble(cumm(80)), 0.d0)
+        s(79) = s(79) + s_open80
+
+        ! Make the shares sum to 1 (they already do unless some were floored)
+        total = sum(s)
+        s(:) = s(:) / total
+        s_open80 = s_open80 / total
     end subroutine demog_build_shape
 
 
     subroutine demog_shape_rates(g_annual, b_daily, mu_daily)
-    !===
-        ! The shape-invariant generator. Given a target annual growth factor,
-        ! returns the per-day birth probability and per-age daily death
-        ! probabilities that hold the age structure at s_target(:) while the
-        ! total grows by g_annual per year.
-        !
-        !   surv(a) = g_annual * s(a+1)/s(a)      (annual survival)
-        !   mu(a)   = -ln(surv(a)) * da           (per-day, reader convention)
-        !   b       = g_annual * s(0) * da
+        !! Birth and death rates that keep the age structure at `s_target` while
+        !! the population is multiplied by `g_annual` every year. With `ratio(a)`
+        !! from `demog_shape_ratio`:
+        !!
+        !! - annual survival: `surv(a) = g_annual*ratio(a)`, at most 1
+        !! - daily probability of death: `mu(a) = -ln(surv(a))*da`
+        !! - daily births per person: `b = g_annual*s_target(0)*da*b_calib`
         implicit none
         real, intent(in) :: g_annual
+            !! Annual growth factor (1 = constant population)
         real, intent(out) :: b_daily
+            !! Births per person and day
         real, intent(out) :: mu_daily(0:79)
+            !! Probability of dying in a day, by age class
 
         ! Local use only
         integer :: a
-        double precision :: sv, s_ext80
-
-        ! Virtual bin above the top so a=79 gets a finite hazard. Geometric
-        ! continuation of the last resolved ratio; a "100% mortality at the
-        ! reservoir" alternative was tested and collapses the bin under daily
-        ! compounding.
-        s_ext80 = s_target(79)*s_target(79)/s_target(78)
+        double precision :: sv
 
         do a = 0, 79
-            if (a < 79) then
-                sv = dble(g_annual) * s_target(a+1) / s_target(a)
-            else
-                sv = dble(g_annual) * s_ext80 / s_target(79)
-            end if
-            ! LOAD-BEARING, not defensive: the WorldPop-derived density
-            ! INCREASES over ages 1-10 (a spline artifact of graduating the
-            ! 5-year bands), and an increasing density is unattainable under
-            ! aging+death+birth for any g. 16 of 80 ages clamp here; the cost
-            ! is ~0.7% shape error. Removing this makes surv > 1, i.e. negative
-            ! mortality.
+            ! Fraction of age class a that must survive the year
+            sv = dble(g_annual) * demog_shape_ratio(a)
+            ! Where the shares increase with age, the class would have to gain
+            ! people (sv > 1), which no mortality can produce: nobody dies then
             sv = min(sv, 1.d0)
             sv = max(sv, 1.d-6) ! keep -log finite
             mu_daily(a) = real(-log(sv) * dble(da))
@@ -895,6 +891,34 @@ MODULE mo_const
         ! ignbin (mo_ranlib.f90) hard-STOPs outside (0,1).
         b_daily = min(max(b_daily, 1.0e-12), 0.999999)
     end subroutine demog_shape_rates
+
+
+    function demog_shape_ratio(a) result(ratio)
+        !! Fraction of age class `a` that survives one year in a population of
+        !! constant size and age structure `s_target`. One year later, the
+        !! survivors of class `a` are the people of class `a+1`, so the fraction
+        !! is the share of `a+1` divided by that of `a`.
+        !!
+        !! The last class (79+) is open: its survivors stay in it, and are now
+        !! 80 or more. Their fraction is the share aged 80+ divided by that aged
+        !! 79+. The rest die, and are replaced by the people who turn 79.
+        implicit none
+        integer, intent(in) :: a
+            !! Age class (0-79)
+        double precision :: ratio
+            !! Fraction that survives one year (above 1 if the shares increase with age)
+
+        if (a < 78) then
+            ! One-year classes
+            ratio = s_target(a+1) / s_target(a)
+        else if (a == 78) then
+            ! The survivors are aged 79 exactly: the open class without the 80+
+            ratio = (s_target(79) - s_open80) / s_target(78)
+        else
+            ! Open class: of those aged 79+, the ones aged 80+ a year later
+            ratio = s_open80 / s_target(79)
+        end if
+    end function demog_shape_ratio
 
 
     subroutine demog_replica(g_annual, n_years, g_eff, tvd)
@@ -1047,23 +1071,19 @@ MODULE mo_const
         real :: b_daily, mu_daily(0:79)
         double precision :: g_eff, tvd
         integer :: a, nclamp, nclamp_real
-        double precision :: sv, s_ext80, sv_max
+        double precision :: sv, sv_max
         character(len=400) :: clamp_list
         character(len=8) :: agestr
 
         call demog_shape_rates(1.0, b_daily, mu_daily)
 
-        s_ext80 = s_target(79)*s_target(79)/s_target(78)
         nclamp = 0
         nclamp_real = 0
         sv_max = 0.d0
         clamp_list = ''
         do a = 0, 79
-            if (a < 79) then
-                sv = s_target(a+1) / s_target(a)
-            else
-                sv = s_ext80 / s_target(79)
-            end if
+            ! Survival needed without growth; above 1 it cannot be reached
+            sv = demog_shape_ratio(a)
             if (sv >= 1.d0) then
                 nclamp = nclamp + 1
                 sv_max = max(sv_max, sv)
