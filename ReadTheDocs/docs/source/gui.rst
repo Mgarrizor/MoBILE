@@ -330,7 +330,7 @@ Parameters & SA (tab 2)
 Parameters for single runs
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Every parameter of the model's ``&CONST`` namelist that the GUI shows (68 of 86), in tabs, each with folded sections by
+Every parameter of the model's ``&CONST`` namelist that the GUI shows (70 of 88), in tabs, each with folded sections by
 theme. A slider starts at the default compiled into the model. Only the sliders you move are changed for the next run;
 an amber dot marks a moved slider, its section and its tab, so a change in a folded section is not missed. **Reset
 parameters** puts them all back. Hover over the name of a parameter (or move to it with Tab) for what it does and where
@@ -342,8 +342,8 @@ it comes from in the source.
 | Human         | Immunity acquisition (``e_0``, ``e1``, ``e2``, ``A1``, ``e_0_par``, ``e1_par``, ``e2_par``,          |
 |               | ``A1_par``, ``e_th``, ``mat_rate``); Immunity waning (``d_c``, ``d_a``, ``k_e``, ``d_c_par``,        |
 |               | ``d_a_par``, ``k_e_par``); Symptomatic probability (``i_star_c``, ``i_star_a``, ``k_star``, ``m_c``, |
-|               | ``m_a``, ``k_m``, ``alph_min``, ``alph_a``, ``k_alph``); Chronic asymptomatics (``fA_chr``,          |
-|               | ``tau_chr``); Transmission to humans (``P_v0``, ``psi_0``, ``k_psi``)                                |
+|               | ``m_a``, ``k_m``, ``alph_min``, ``alph_a``, ``k_alph``); Attacks (``d_symp``, ``d_case``); Chronic   |
+|               | asymptomatics (``fA_chr``, ``tau_chr``); Transmission to humans (``P_v0``, ``psi_0``, ``k_psi``)     |
 +---------------+------------------------------------------------------------------------------------------------------+
 | Vector        | Transmission (``P_max``, ``P_h0``, ``K_h``, ``b_rate``, ``k_NB``); Development (``dsporo``,          |
 |               | ``dgono``, ``rtgono``, ``rtsporo``, ``rbeta_indoor``); Adult survival (``rvecsurv``,                 |
